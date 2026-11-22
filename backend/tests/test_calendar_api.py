@@ -11,9 +11,7 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 def calendar_client(tmp_path, monkeypatch):
     monkeypatch.syspath_prepend(str(BACKEND))
     from flask import Flask
-    from api.auth.catalog import bp as catalog_bp
-    from api.calendar import bp as calendar_bp
-    from api.errors import register_error_handlers
+    from api import chat, register_api
     from db import schedules
     from db.engine import configure, init_db, make_engine
     from db.seed_data import load_reference
@@ -22,11 +20,15 @@ def calendar_client(tmp_path, monkeypatch):
     init_db(engine)
     configure(engine)
     load_reference()
+    # 공개 캘린더 조회가 채팅 Agent를 호출하지 않는지 확인한다.
+    def unused_chat_agent(*args, **kwargs):
+        raise AssertionError("캘린더 조회에서 채팅 agent를 호출하면 안 됩니다.")
+    monkeypatch.setattr(chat, "run_agent", unused_chat_agent)
     app = Flask(__name__)
-    app.config.update(TESTING=True, CALENDAR_IMAGE_DIR=str(tmp_path / "images"))
-    register_error_handlers(app)
-    app.register_blueprint(catalog_bp)
-    app.register_blueprint(calendar_bp)
+    app.config.update(
+        TESTING=True, SECRET_KEY="calendar-test-secret",
+        CALENDAR_IMAGE_DIR=str(tmp_path / "images"))
+    register_api(app)
     yield app.test_client(), schedules
     engine.dispose()
 
@@ -56,6 +58,13 @@ def test_public_department_list_preserves_existing_onboarding_response(calendar_
     assert not any(d["departmentName"] in {"글로벌융합학부", "응용AI융합학부"} for d in departments)
     old_ids = {d["id"] for d in old.json["items"]}
     assert all(d["departmentId"] in old_ids for d in departments)
+
+
+def test_register_api_keeps_existing_blueprints(calendar_client):
+    client, _ = calendar_client
+    assert {"auth", "me", "catalog", "chat", "map_places", "calendar"} <= set(client.application.blueprints)
+    assert client.get("/api/me").json["user"] is None
+    assert client.get("/api/me/place-likes").status_code == 401
 
 
 def test_calendar_month_boundaries_titles_and_null_fields(calendar_client):
