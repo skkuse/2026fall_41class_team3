@@ -61,14 +61,16 @@ cd backend && python -m db.seed_data   # 단과대학·학과·게시판·관심
 - 반환은 로그인 코드 형식 `{id, email, department_id}`, 인증 코드 시각은 UTC datetime. DB 열 이름(`user_id`, `dept_id`, 암호화 이메일)은 그대로다.
 - 관심사: `interest`(선택지) + `user_interest`(고른 것). 고른 관심사의 이름은 알림 키워드로도 쓴다 (`list_keyword_subscribers`의 `keywords`에 `source: "INTEREST"`로 들어감).
 
-캘린더 함수 초안 (11-22, 정우진 님 명세 기준. 바로 쓰거나 피드백 주시면 고침):
+캘린더 조회·저장 계약:
 - 함수 이름은 명세서 이름을 따랐고, 반환은 명세 6.1 응답 필드를 snake_case로 (`event_id`, `image_urls`, `title`, `start_at`, `end_at`, `is_all_day`, `location`, `organization`, `summary`, `source_url` …). camelCase 변환은 API 쪽.
 - `title`은 `event_title`(agent 생성)이 있으면 그것, 없으면 `notice_title`. `summary`는 `description` 열.
-- 일정 시각은 한국 시간 그대로 `YYYY-MM-DD`(종일) 또는 `YYYY-MM-DDTHH:MM`로 저장 (다른 테이블의 UTC 규칙과 다름). 형식이 다르면 `save_event_changes`가 ValueError.
-- `month` 조회는 그 달 앞뒤 2개월과 기간이 겹치는 일정 (명세 6.1).
-- 같은 공지(`board_id`, `notice_id`)·같은 시작/종료·같은 제목이면 KEEP, 학과 연결만 추가.
-- 처리 결과는 새 테이블 `schedule_processing` (COMPLETED/EXCLUDED/FAILED). OAuth state와 보류 중인 등록 대상은 Flask 세션에 두는 것을 제안.
-- 확인할 것: `createdAt`/`updatedAt`은 11/18 요청으로 열을 지워 지금 null로 나감 / `kind`는 LLM 출력에 없어 기본값 '학과 행사' / 이미지는 지금 한 장(`image_path`)이라 `image_urls`는 0~1개 / `schedule.board_id`가 우리 `board.board_id`(정수)와 같은 것인지.
+- 일정은 UTC ISO 8601 문자열로 저장한다. 이전 날짜·시간대 없는 KST 입력도 UTC로 변환한다. 기존 KST 행은 읽을 때 UTC로 해석한다.
+- `month_window(month)`는 한국 기준 앞뒤 2개월 범위의 UTC 시작·배타적 종료를 반환한다. 조회는 종료가 시작 경계와 같은 일정을 제외한다.
+- 단일 Worker가 agent 호출 전에 `has_saved_notice(board_id, notice_id)`로 공지 단위 중복을 확인한다. `save_event_changes(events, department_ids)`는 검증된 일정과 모든 소속 연결을 한 트랜잭션으로 저장하고 생성 ID 목록을 반환한다. 후보별 중복 비교는 수행하지 않는다.
+- `board_id`는 `board.board_id`를 가리키는 정수다. 존재하지 않는 게시판으로 저장하면 외래 키 오류로 공지 단위 저장 전체가 롤백된다. 게시판 삭제 시 일정은 유지하고 `board_id`를 NULL로 바꾸는 DB 정책도 유지한다.
+- `event_title`과 유효한 `kind`가 필요하다. 후보 검증과 종료값 보정은 호출하는 Service의 책임이다.
+- 캘린더는 처리 결과를 로그에 남기며 `schedule_processing` 함수는 사용하지 않는다. 기존 테이블·함수와 Google 연결 함수는 다른 호출에 대한 호환성을 위해 유지한다.
+- `_event`의 기존 별칭은 ID별 조회 호출의 호환성을 위해 유지한다. 새 API는 `event_title`, `notice_title`, `organizer`, `image_path`를 명시적으로 변환한다. 수집 완료 시각은 캘린더 응답에 포함하지 않는다.
 
 나머지 초안 (11-22, 파트 담당이 돌려볼 수 있게 임의로 구현. 쓰면서 피드백 주시면 고침):
 
