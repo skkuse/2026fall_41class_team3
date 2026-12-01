@@ -225,7 +225,7 @@ def search(query: str, filters: dict | None = None, k: int = 5, rule: str = CHUN
             return []
         rows = s.execute(select(Chunk, Document).join(Document, Chunk.doc_id == Document.doc_id)
                          .where(Chunk.chunk_rule == rule, *conds,
-                                or_(*[or_(Chunk.text_.contains(t), Document.title.contains(t)) for t in terms]))).all()
+                                or_(*[or_(Chunk.text_.contains(t, autoescape=True), Document.title.contains(t, autoescape=True)) for t in terms]))).all()
         scored = []
         for c, d in rows:
             hay = f"{d.title}\n{c.text_}"

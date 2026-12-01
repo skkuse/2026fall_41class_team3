@@ -104,6 +104,29 @@ def test_retention():
     assert retention.delete_warned_users() == 1 and user.get_user_by_id(u) is None
 
 
+
+def test_reaccess_cancels_warning():
+    """예고 메일을 받은 뒤 다시 접속하면 예고가 취소되고 삭제 대상에서 빠진다 (SRS 3.4.5)."""
+    u = user.create_user("back@skku.edu")["id"]
+    with session_scope() as s:
+        s.execute(update(AppUser).where(AppUser.user_id == u).values(last_access_at=shift(now(), days=-400)))
+    retention.mark_warned([u])
+    with session_scope() as s:
+        s.execute(update(AppUser).where(AppUser.user_id == u).values(deletion_notified_at=shift(now(), days=-31)))
+    user.update_last_login(u)                                     # 유예 기간이 지나기 전에 다시 접속
+    assert retention.delete_warned_users() == 0 and user.get_user_by_id(u) is not None
+    assert retention.users_to_warn() == []                        # 접속 시각이 갱신돼 다시 12개월부터
+
+
+def test_like_search_escapes_wildcards():
+    """검색어의 %, _는 글자 그대로 찾는다 (LIKE wildcard로 해석하지 않음)."""
+    c = cv.create_conversation()
+    cv.add_message(c, "user", "출석 100% 인정되나요?")
+    cv.add_message(c, "user", "출석 100점 인정되나요?")
+    assert [m["content"] for m in cv.recall_conversation(c, "100%")] == ["출석 100% 인정되나요?"]
+    assert cv.recall_conversation(c, "_") == []
+
+
 def test_evaluation():
     evaluation.create_eval_set("v1", [{"question": "휴학 기한?", "expected_evidence": "학칙 제25조",
                                        "expected_answer_type": "단순 조회"}])

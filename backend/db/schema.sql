@@ -1,6 +1,6 @@
 -- 7.4 SQL DDL (SQLite 3.35+)
 -- 요구사항 명세서 v1.0 3.4 Logical Database Requirements 기준.
--- 연결마다 실행: PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
+-- 연결마다 실행: PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;
 -- 시각은 ISO-8601 문자열(UTC, 'YYYY-MM-DDTHH:MM:SSZ'), 날짜는 'YYYY-MM-DD'로 저장한다.
 
 PRAGMA foreign_keys = ON;
@@ -283,7 +283,6 @@ CREATE TABLE notice (                                       -- 같은 공지는 
     summary_target      TEXT,
     summary_how         TEXT,
     content_hash        TEXT    NOT NULL,                   -- 원문 수정 감지
-    is_pinned           INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1)),  -- 번호 없는 고정 공지 [확인 필요]
     collected_at        TEXT    NOT NULL,
     last_checked_at     TEXT    NOT NULL,
     content_updated_at  TEXT    NOT NULL,
@@ -519,3 +518,13 @@ CREATE INDEX ix_notif_retry         ON notification(status, attempt_count);  -- 
 CREATE INDEX ix_like_place          ON like_place(place_id);          -- 장소별 좋아요 수
 CREATE INDEX ix_chunk_doc           ON chunk(doc_id);
 CREATE INDEX ix_keyword_kw          ON interest_keyword(keyword_norm);     -- 새 공지와 키워드 매칭
+-- FK 자식 열 (12-01): SQLite는 FK 열에 index를 자동으로 만들지 않아, 부모 삭제·CASCADE·SET NULL 때와
+-- 부모 기준 조회 때 자식 테이블 전체를 훑는다. 행이 많거나 부모가 자주 지워지는 곳만 둔다.
+CREATE INDEX ix_user_dept           ON app_user(dept_id);                  -- 학과별 사용자 (알림 대상)
+CREATE INDEX ix_user_interest_int   ON user_interest(interest_id);         -- 관심사별 구독자
+CREATE INDEX ix_user_board_board    ON user_board(board_id);               -- 게시판별 구독자
+CREATE INDEX ix_memory_source       ON user_memory(source_message_id);     -- 30일 지난 메시지 삭제 시 SET NULL
+CREATE INDEX ix_addendum_version    ON addendum(version_id);               -- 버전별 부칙
+CREATE INDEX ix_notif_notice        ON notification(notice_id);            -- 공지 삭제 시 CASCADE
+CREATE INDEX ix_notif_schedule      ON notification(schedule_id);          -- 일정 삭제 시 CASCADE
+CREATE INDEX ix_export_schedule     ON calendar_export(schedule_id);       -- 일정 삭제 시 CASCADE

@@ -83,7 +83,6 @@ class Notice(Base):
     posted_at: Mapped[str] = mapped_column(Text, nullable=False)
     url: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(Text, nullable=False)
-    is_pinned: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text('0'))
     collected_at: Mapped[str] = mapped_column(Text, nullable=False)
     last_checked_at: Mapped[str] = mapped_column(Text, nullable=False)
     content_updated_at: Mapped[str] = mapped_column(Text, nullable=False)

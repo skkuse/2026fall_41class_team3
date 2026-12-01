@@ -89,3 +89,12 @@ python -m backend.db.seed_data   # 단과대학·학과·게시판·관심사 �
 - 보존: 대화 30일, 익명 대화 1일(SRS '세션 종료 시'의 근사), 인증 코드 1일, 12개월 미접속 예고 -> 30일 뒤 삭제. 예고 메일 발송은 알림 파트.
 
 정리할 것: `users.list_departments`와 `profile.list_departments`는 반환 형식이 달라 둘 다 두었다.
+
+## 설계 판단과 알려진 한계
+
+- **SQLite + WAL**: 별도 서버 없이 파일 하나로 동작하고 등록 사용자 500명 규모(NFR-CAP-01)에 충분하다. WAL이라 읽기는 쓰기를 기다리지 않고, 쓰기는 한 번에 하나(크롤러·웹 서버가 겹치면 `busy_timeout` 5초까지 대기). `synchronous=NORMAL`은 WAL과 쓰는 표준 조합으로, commit마다 fsync하지 않아 빠르고 DB가 깨지지는 않는다(전원 차단 시 마지막 commit만 잃을 수 있음).
+- **schema.sql이 기준, ORM은 매핑만**: trigger(규정 버전 기간 겹침 거부, 원본 삭제 시 문서 삭제)와 식 index를 ORM `create_all`로는 표현하기 어려워서. `test_models_match_schema`가 둘이 어긋나지 않는지 확인한다.
+- **FK index**: SQLite는 FK 열에 index를 자동으로 만들지 않는다. 행이 많거나 부모가 자주 지워지는 자식 열에만 index를 두었다(schema.sql 끝). 게시판·학과 같은 기준 테이블 쪽은 행이 적어 두지 않았다.
+- **LIKE 검색**: `contains(..., autoescape=True)`로 검색어의 `%`, `_`를 글자 그대로 찾는다. 값은 parameter binding이라 SQL injection은 아니다.
+- **알려진 한계 1 — migration 없음**: `init_db()`는 빈 DB에만 schema.sql을 실행한다. 이미 있는 DB 파일에는 열·테이블 변경이 반영되지 않으므로 개발 중에는 DB를 다시 만든다. 운영 전에는 `PRAGMA user_version`으로 버전을 매기고 단계별 변경 스크립트(또는 Alembic)를 둔다.
+- **알려진 한계 2 — 읽고 쓰는 transaction**: 기본 DEFERRED transaction에서 읽은 뒤 쓰기로 올리다 다른 쓰기와 겹치면 `busy_timeout`과 상관없이 바로 SQLITE_BUSY가 난다(예: 인증 코드 확인 후 시도 횟수 기록). 지금은 동시 쓰기가 드물어 두었고, 문제가 되면 해당 함수만 `BEGIN IMMEDIATE`로 바꾼다. `session_scope`는 잠금 오류를 `DbError`로 바꿔 API가 503으로 답한다.

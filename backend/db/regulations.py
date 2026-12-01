@@ -101,7 +101,7 @@ def _version_at(s, regulation_name: str, on_date: str | None):
     """그 날짜에 시행 중인 버전. 이름은 정확히 같은 것 먼저, 없으면 포함하는 것."""
     d = on_date or date.today().isoformat()
     reg = s.scalar(select(Regulation).where(Regulation.name == regulation_name)) or \
-        s.scalar(select(Regulation).where(Regulation.name.contains(regulation_name)).order_by(Regulation.name))
+        s.scalar(select(Regulation).where(Regulation.name.contains(regulation_name, autoescape=True)).order_by(Regulation.name))
     if reg is None:
         return None, None
     v = s.scalar(select(RegulationVersion).where(

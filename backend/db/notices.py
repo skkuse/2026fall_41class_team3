@@ -244,7 +244,7 @@ def list_visible_notices(dept_id: int | None = None, query: str | None = None, c
     """(공지 목록, 전체 개수). 게시일 내림차순. 본문은 빼고 준다."""
     conds = [_visible_to(dept_id)]
     if query:
-        conds.append(or_(Notice.title.contains(query), Notice.body.contains(query)))
+        conds.append(or_(Notice.title.contains(query, autoescape=True), Notice.body.contains(query, autoescape=True)))
     if category:
         conds.append(Notice.category == category)
     if posted_from:

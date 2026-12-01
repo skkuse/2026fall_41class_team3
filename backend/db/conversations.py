@@ -131,7 +131,7 @@ def recall_conversation(conversation_id: str, query: str | None = None, last_n: 
     """
     q = select(Message).where(Message.session_id == conversation_id, Message.role != "tool")
     if query:
-        q = q.where(Message.content.contains(query))
+        q = q.where(Message.content.contains(query, autoescape=True))
     with session_scope() as s:
         rows = s.scalars(q.order_by(Message.seq.desc()).limit(last_n)).all()
         return [_msg(m) for m in reversed(rows)]

@@ -1,7 +1,7 @@
 """DB 연결. engine 하나를 만들고, 작업 단위마다 session을 연다.
 
 - DB 파일 경로는 환경변수 DB_PATH (기본 data/app.db).
-- 연결마다 외래키·WAL·busy_timeout을 켠다. 크롤러와 웹 서버가 같은 파일을 쓰기 때문.
+- 연결마다 외래키·WAL(synchronous=NORMAL)·busy_timeout을 켠다. 크롤러와 웹 서버가 같은 파일을 쓰기 때문.
 - 테이블은 init_db()가 schema.sql로 만든다. ORM의 create_all은 쓰지 않는다 (trigger, 식 index 때문).
 """
 import os
@@ -36,6 +36,7 @@ def make_engine(db_path: str | None = None, read_only: bool = False) -> Engine:
         cur.execute("PRAGMA busy_timeout = 5000")
         if not read_only and path != ":memory:":
             cur.execute("PRAGMA journal_mode = WAL")
+            cur.execute("PRAGMA synchronous = NORMAL")   # WAL과 쓰는 표준 조합: commit마다 fsync 안 함, 손상은 없고 전원 차단 시 마지막 commit만 잃을 수 있음
         cur.close()
 
     return engine
