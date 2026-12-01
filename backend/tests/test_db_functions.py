@@ -5,10 +5,10 @@ import os
 import pytest
 from sqlalchemy import delete
 
-from backend.db import configure, init_db, make_engine, session_scope
-from backend.db import likes, notices, notifications, users
-from backend.db.models import AppUser, Board, Department, Faculty
-from backend.db.util import email_hash, encrypt_email, now
+from db import configure, init_db, make_engine, session_scope
+from db import likes, notices, notifications, users
+from db.models import AppUser, Board, Department, Faculty
+from db.util import email_hash, encrypt_email, now
 
 os.environ.setdefault("DB_SECRET_KEY", base64.b64encode(b"k" * 32).decode())
 

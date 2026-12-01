@@ -12,8 +12,8 @@ import pytest
 
 os.environ.setdefault("DB_SECRET_KEY", base64.b64encode(b"k" * 32).decode())
 
-from backend.db import configure, init_db, make_engine  # noqa: E402
-from backend.db import email_verification as ev, profile, seed_data, user, users  # noqa: E402
+from db import configure, init_db, make_engine  # noqa: E402
+from db import email_verification as ev, profile, seed_data, user, users  # noqa: E402
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
 
@@ -125,7 +125,7 @@ def test_login_routes_end_to_end(tmp_path, monkeypatch):
 def test_seed_resync_keeps_ids(seeded, tmp_path):
     """seed 파일이 바뀌면 같은 id 행을 고치고, 크롤링 현황 열은 그대로 둔다."""
     import json
-    from backend.db import notices
+    from db import notices
     notices.finish_crawl_run(notices.start_crawl_run(60, "2026-11-22T00:00:00Z"), "SUCCESS", last_article_no=55)
     data = json.loads(seed_data.PROTOTYPE.read_text(encoding="utf-8"))
     data["boards"][59]["list_url"] = "https://changed"

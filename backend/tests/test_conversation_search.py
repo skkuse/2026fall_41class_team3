@@ -7,10 +7,10 @@ from sqlalchemy import update
 
 os.environ.setdefault("DB_SECRET_KEY", base64.b64encode(b"k" * 32).decode())
 
-from backend.db import configure, init_db, make_engine, session_scope, seed_data, user  # noqa: E402
-from backend.db import conversations as cv, evaluation, notices, regulations as rg, retention, search  # noqa: E402
-from backend.db.models import AppUser, Session  # noqa: E402
-from backend.db.util import now, shift  # noqa: E402
+from db import configure, init_db, make_engine, session_scope, seed_data, user  # noqa: E402
+from db import conversations as cv, evaluation, notices, regulations as rg, retention, search  # noqa: E402
+from db.models import AppUser, Session  # noqa: E402
+from db.util import now, shift  # noqa: E402
 
 
 @pytest.fixture(autouse=True)

@@ -3,3 +3,4 @@ SQLAlchemy>=2.0,<2.2
 cryptography>=43
 pytest>=8
 python-dotenv>=1.0
+requests>=2.31

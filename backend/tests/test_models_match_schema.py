@@ -1,8 +1,8 @@
 """ORM class와 schema.sql로 만든 실제 테이블이 맞는지 확인한다."""
 from sqlalchemy import inspect
 
-from backend.db import init_db, make_engine
-from backend.db.models import Base
+from db import init_db, make_engine
+from db.models import Base
 
 
 def test_models_match_schema(tmp_path):

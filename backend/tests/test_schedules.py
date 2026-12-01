@@ -9,10 +9,10 @@ from sqlalchemy.exc import IntegrityError
 
 os.environ.setdefault("DB_SECRET_KEY", base64.b64encode(b"k" * 32).decode())
 
-from backend.db import configure, init_db, make_engine, seed_data, user  # noqa: E402
-from backend.db import schedules as sc  # noqa: E402
-from backend.db.engine import session_scope  # noqa: E402
-from backend.db.models import Board, Schedule  # noqa: E402
+from db import configure, init_db, make_engine, seed_data, user  # noqa: E402
+from db import schedules as sc  # noqa: E402
+from db.engine import session_scope  # noqa: E402
+from db.models import Board, Schedule  # noqa: E402
 
 BOARD = 1          # seed 게시판 id (board.board_id)
 

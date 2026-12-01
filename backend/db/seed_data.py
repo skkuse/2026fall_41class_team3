@@ -1,6 +1,6 @@
 """참조 데이터(단과대학·학과·게시판·관심사) 넣기. 지금은 프로토타입 (seed/prototype_reference.json).
 
-    python -m backend.db.seed_data            # repo 루트에서, DB_PATH의 DB에 맞춘다
+    python -m db.seed_data                    # backend/에서, DB_PATH의 DB에 맞춘다
 
 같은 id끼리 맞춘다: 없으면 추가, 있으면 파일 값으로 갱신. 파일에 없는 행은 지우지 않는다
 (사용자 등이 참조할 수 있어서). 그래서 seed 파일이 바뀌면 이미 만든 DB에 다시 돌려도 된다.

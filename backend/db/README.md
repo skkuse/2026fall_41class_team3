@@ -11,18 +11,18 @@ export DB_SECRET_KEY=$(python -c "import os,base64;print(base64.b64encode(os.ura
 ```
 
 ```python
-from backend.db import get_engine, init_db
+from db import get_engine, init_db      # backend/ 기준 import
 init_db(get_engine())        # 빈 DB면 schema.sql 실행, 이미 있으면 그대로
 ```
 
 ```bash
-python -m backend.db.seed_data   # 단과대학·학과·게시판·관심사 넣기 (프로토타입, 이미 있으면 건너뜀)
+cd backend && python -m db.seed_data   # 단과대학·학과·게시판·관심사 넣기 (프로토타입, 이미 있으면 건너뜀)
 ```
 
 - 소속 ID 목록은 `seed/department_ids.md`. 전공은 학과로 따로 있고(73~78), 전공으로 나뉘는 학부(글로벌융합학부 51, 응용AI융합학부 70)는 `is_selectable = 0`이라 선택 목록에서만 빠진다 (행은 유지).
 - `seed_data`는 같은 id끼리 맞춘다(추가·갱신만, 삭제 없음). seed가 바뀌면 다시 돌리면 된다. 단 테이블 열이 바뀐 경우(예: 11-22 `department.is_selectable`)는 개발용 DB 파일을 지우고 새로 만든다.
 - 참조 데이터는 `seed/prototype_reference.json`이다. 이서영 님 `공지사항 주소.xlsx`(11/17)에서 만든 **프로토타입**이라 캠퍼스는 추정값이고 `parser_type`은 `TBD`다. 크롤링해 본 뒤 공지·알림 파트와 확정한다. 학과 id는 이 파일이 정하고 FE 드롭다운도 같은 id를 쓴다.
-- 로그인 파트 코드(`backend/api`)는 `backend/`를 기준으로 `db.user`처럼 import한다. 서버는 `backend/`에서 실행하거나 `backend/`를 `PYTHONPATH`에 넣는다.
+- 로그인 파트 코드(`backend/api`)는 `backend/`를 기준으로 `db.user`처럼 import한다. DB 모듈도 같은 기준이다: 서버·batch는 `backend/`에서 실행하고, test는 `tests/conftest.py`가 `backend/`를 경로에 넣는다(12-01, 빈 `backend/__init__.py` 삭제 — 있으면 `flask --app app`이 `backend.app`으로 읽어 `from api import`가 깨짐).
 
 - 테이블 정의의 기준은 `schema.sql`이다. 열을 바꾸면 `schema.sql`과 `models.py`를 같이 고치고 `pytest backend/tests`로 둘이 맞는지 확인한다.
 - 시각은 모두 UTC 문자열 `YYYY-MM-DDTHH:MM:SSZ`.
@@ -80,7 +80,7 @@ python -m backend.db.seed_data   # 단과대학·학과·게시판·관심사 �
 | `search` | `search(query, filters, k, vector_search=None)`, `get_chunks`, `chroma_where` | agent (학교정보·규정) |
 | `search` | `rebuild_pending`, `rebuild_chunks`, `chunks_for_indexing`, `pending_tombstones`, `clear_tombstones`, `create_index_config`, `activate_index`, `get_active_index` | 색인(Chroma) 담당 |
 | `regulations` | `upsert_regulation`, `add_regulation_version`, `list_regulations`, `get_article`, `get_annex`, `get_addenda` | 규정 수집, 규정 agent |
-| `retention` | `run_all`, `purge_conversations`, `purge_email_codes`, `users_to_warn`, `mark_warned`, `delete_warned_users` | batch (`python -m backend.db.retention`) |
+| `retention` | `run_all`, `purge_conversations`, `purge_email_codes`, `users_to_warn`, `mark_warned`, `delete_warned_users` | batch (`backend/`에서 `python -m db.retention`) |
 | `evaluation` | `create_eval_set`, `list_eval_questions`, `hit_at_k`, `mrr`, `record_eval_run`, `list_eval_runs` | 규정 agent 평가 |
 
 - 대화: 테이블 `session`이 대화 하나다 (로그인 세션 쿠키와 별개). 익명 대화는 `user_id` 없이 만들고 로그인하면 `claim_conversation`. 첫 user 메시지 앞 30자가 제목. `session`에 `summary`, `summary_upto_seq` 열 추가.

@@ -1,6 +1,6 @@
 """보존 기간 정리 batch 초안 (SRS 3.4.5).
 
-    python -m backend.db.retention          # 하루 한 번 (cron 등)
+    python -m db.retention                  # backend/에서, 하루 한 번 (cron 등)
 
 - 대화·tool·검색 기록: 마지막 활동 30일 뒤 삭제 (대화 단위, 메시지·기록은 CASCADE)
 - 익명 대화: 마지막 활동 1일 뒤 삭제 (SRS는 '세션 종료 시'. 브라우저 종료를 서버가 모르니 1일로 근사)
