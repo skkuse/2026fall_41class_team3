@@ -194,7 +194,7 @@ class Schedule(Base):
     source_url: Mapped[Optional[str]] = mapped_column(Text)
     image_path: Mapped[Optional[str]] = mapped_column(Text)
     event_title: Mapped[Optional[str]] = mapped_column(Text)
-    board_id: Mapped[Optional[str]] = mapped_column(Text)
+    board_id: Mapped[Optional[int]] = mapped_column(ForeignKey('board.board_id', ondelete='SET NULL'))
     notice_id: Mapped[Optional[str]] = mapped_column(Text)
 
     dept: Mapped[list['Department']] = relationship('Department', secondary='schedule_department', back_populates='schedule')
@@ -401,7 +401,7 @@ class GoogleConnection(Base):
 class ScheduleProcessing(Base):
     __tablename__ = 'schedule_processing'
 
-    board_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    board_id: Mapped[int] = mapped_column(ForeignKey('board.board_id', ondelete='CASCADE'), primary_key=True)
     notice_id: Mapped[str] = mapped_column(Text, primary_key=True)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     event_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text('0'))

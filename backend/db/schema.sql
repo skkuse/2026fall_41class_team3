@@ -335,7 +335,7 @@ CREATE TABLE schedule (                                     -- 캘린더 파트 
     kind             TEXT    NOT NULL CHECK (kind IN ('학사일정', '학과 행사', '공지 마감')),
     source_url       TEXT,
     image_path       TEXT,                                  -- 파일 저장소 경로 (예: events/1/poster.jpg), 조회 시 URL로 변환
-    board_id         TEXT,                                  -- 게시판 식별자 (외래 키 아님)
+    board_id         INTEGER REFERENCES board(board_id) ON DELETE SET NULL,  -- 원본 공지의 게시판 (게시판이 지워져도 일정은 남김)
     notice_id        TEXT,                                  -- 원본 게시글 번호 (외래 키 아님)
     is_active        INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),  -- 공지 수정으로 일정이 취소되면 0
     CHECK (end_at IS NULL OR end_at >= start_at)
@@ -348,7 +348,7 @@ CREATE TABLE schedule_department (                          -- 일정–학과 N
 );
 
 CREATE TABLE schedule_processing (                          -- 공지 한 건의 일정 추출 처리 결과 (캘린더 파트 3.2.7, 중복 전달 방지)
-    board_id      TEXT    NOT NULL,
+    board_id      INTEGER NOT NULL REFERENCES board(board_id) ON DELETE CASCADE,
     notice_id     TEXT    NOT NULL,
     status        TEXT    NOT NULL CHECK (status IN ('COMPLETED', 'EXCLUDED', 'FAILED')),
     reason        TEXT,                                     -- LLM decisionReason

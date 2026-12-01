@@ -94,11 +94,11 @@ def get_events_by_ids(event_ids: list[int]) -> list[dict]:
 
 # ---------- 저장 (명세 3.7) ----------
 
-def find_events_by_notice(board_id: str, notice_id: str) -> list[dict]:
-    """같은 공지에서 이미 뽑은 일정 (기존 일정 비교용)."""
+def find_events_by_notice(board_id: int, notice_id: str) -> list[dict]:
+    """같은 공지에서 이미 뽑은 일정 (기존 일정 비교용). board_id는 board 테이블의 id."""
     with session_scope() as s:
         return [_event(e) for e in s.scalars(select(Schedule).where(
-            Schedule.board_id == str(board_id), Schedule.notice_id == str(notice_id)))]
+            Schedule.board_id == int(board_id), Schedule.notice_id == str(notice_id)))]
 
 
 def _check_time(v: str | None, field: str) -> None:
@@ -110,7 +110,7 @@ def save_event_changes(events: list[dict], department_id: int | list[int]) -> li
     """검증된 일정을 저장하고 학과에 연결한다. 한 트랜잭션, 실패하면 전부 롤백.
 
     events 항목 (LLM 출력 + 크롤러 원본을 합친 것, 명세 4.4.3):
-        board_id, notice_id, notice_title, source_url        크롤러 원본 (필수: notice_title)
+        board_id, notice_id, notice_title, source_url        크롤러 원본 (필수: notice_title, board_id는 board 테이블의 id)
         start_at(필수), end_at, is_all_day, organizer, summary, location, event_title
         kind ('학사일정'|'학과 행사'|'공지 마감', 없으면 '학과 행사'), image_path, target_audience
     같은 공지·같은 시작/종료·같은 제목의 일정이 이미 있으면 KEEP (학과 연결만 추가).
@@ -122,7 +122,8 @@ def save_event_changes(events: list[dict], department_id: int | list[int]) -> li
         for ev in events:
             _check_time(ev["start_at"], "start_at")
             _check_time(ev.get("end_at"), "end_at")
-            board, notice = (None if ev.get(k) is None else str(ev[k]) for k in ("board_id", "notice_id"))
+            board = None if ev.get("board_id") is None else int(ev["board_id"])
+            notice = None if ev.get("notice_id") is None else str(ev["notice_id"])
             same = s.scalar(select(Schedule).where(
                 Schedule.board_id.is_(board) if board is None else Schedule.board_id == board,
                 Schedule.notice_id.is_(notice) if notice is None else Schedule.notice_id == notice,
@@ -162,11 +163,11 @@ def deactivate_event(event_id: int) -> bool:
 
 # ---------- 처리 결과 (명세 3.2.7) ----------
 
-def record_processing_result(board_id: str, notice_id: str, status: str, reason: str | None = None,
+def record_processing_result(board_id: int, notice_id: str, status: str, reason: str | None = None,
                              error: str | None = None, event_count: int = 0) -> None:
     """status: COMPLETED | EXCLUDED | FAILED. 같은 공지는 마지막 결과로 덮어쓴다."""
     with session_scope() as s:
-        key = (str(board_id), str(notice_id))
+        key = (int(board_id), str(notice_id))
         r = s.get(ScheduleProcessing, key)
         if r is None:
             r = ScheduleProcessing(board_id=key[0], notice_id=key[1])
@@ -174,10 +175,10 @@ def record_processing_result(board_id: str, notice_id: str, status: str, reason:
         r.status, r.reason, r.error, r.event_count, r.processed_at = status, reason, error, event_count, now()
 
 
-def get_processing_result(board_id: str, notice_id: str) -> dict | None:
+def get_processing_result(board_id: int, notice_id: str) -> dict | None:
     """이미 처리한 공지인지 (같은 공지가 두 번 전달됐을 때 건너뛰기용)."""
     with session_scope() as s:
-        r = s.get(ScheduleProcessing, (str(board_id), str(notice_id)))
+        r = s.get(ScheduleProcessing, (int(board_id), str(notice_id)))
         return None if r is None else {"status": r.status, "reason": r.reason, "error": r.error,
                                        "event_count": r.event_count, "processed_at": r.processed_at}
 

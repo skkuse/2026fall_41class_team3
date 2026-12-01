@@ -4,11 +4,17 @@ import os
 from datetime import datetime, timezone
 
 import pytest
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 
 os.environ.setdefault("DB_SECRET_KEY", base64.b64encode(b"k" * 32).decode())
 
 from backend.db import configure, init_db, make_engine, seed_data, user  # noqa: E402
 from backend.db import schedules as sc  # noqa: E402
+from backend.db.engine import session_scope  # noqa: E402
+from backend.db.models import Board, Schedule  # noqa: E402
+
+BOARD = 1          # seed 게시판 id (board.board_id)
 
 
 @pytest.fixture(autouse=True)
@@ -21,7 +27,7 @@ def db(tmp_path):
 
 
 def ev(start, end=None, title=None, notice="100", **kw):
-    return {"board_id": "cse", "notice_id": notice, "notice_title": "2026 SW 행사 안내", "source_url": "https://x",
+    return {"board_id": BOARD, "notice_id": notice, "notice_title": "2026 SW 행사 안내", "source_url": "https://x",
             "start_at": start, "end_at": end, "event_title": title, "is_all_day": "T" not in start,
             "organizer": "소프트웨어학과", "summary": "요약", "location": None, **kw}
 
@@ -38,7 +44,7 @@ def test_save_keep_and_link():
     again = sc.save_event_changes([ev("2026-11-20T14:00", "2026-11-21", "특강")], [1, 2])   # 같은 일정, 다른 학과
     assert again == [{"action": "KEEP", "event_id": r[0]["event_id"]}]
     assert [e["title"] for e in sc.get_department_events(2)] == ["특강"]
-    assert len(sc.find_events_by_notice("cse", 100)) == 2
+    assert len(sc.find_events_by_notice(BOARD, 100)) == 2
     with pytest.raises(ValueError):
         sc.save_event_changes([ev("2026/11/20")], 1)
 
@@ -56,11 +62,26 @@ def test_month_window_and_calendar():
 
 
 def test_processing_result():
-    assert sc.get_processing_result("cse", "7") is None
-    sc.record_processing_result("cse", 7, "FAILED", error="schema")
-    sc.record_processing_result("cse", 7, "COMPLETED", reason="행사", event_count=2)
-    assert sc.get_processing_result("cse", "7")["status"] == "COMPLETED"
+    assert sc.get_processing_result(BOARD, "7") is None
+    sc.record_processing_result(BOARD, 7, "FAILED", error="schema")
+    sc.record_processing_result(BOARD, 7, "COMPLETED", reason="행사", event_count=2)
+    assert sc.get_processing_result(BOARD, "7")["status"] == "COMPLETED"
 
+
+
+def test_board_fk():
+    """board_id는 board 테이블을 가리킨다: 없는 게시판 거부, 게시판 삭제 시 일정은 남고 처리 기록은 지워짐."""
+    with pytest.raises(IntegrityError):
+        sc.save_event_changes([ev("2026-11-20", board_id=9999)], 1)
+    with pytest.raises(IntegrityError):
+        sc.record_processing_result(9999, 1, "FAILED")
+    eid = sc.save_event_changes([ev("2026-11-20")], 1)[0]["event_id"]
+    sc.record_processing_result(BOARD, 1, "COMPLETED", event_count=1)
+    with session_scope() as s:
+        s.execute(delete(Board).where(Board.board_id == BOARD))
+    with session_scope() as s:
+        assert s.scalar(select(Schedule.board_id).where(Schedule.schedule_id == eid)) is None
+    assert sc.get_processing_result(BOARD, 1) is None
 
 def test_google_tokens_and_export():
     u = user.create_user("g@skku.edu")["id"]
