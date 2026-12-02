@@ -160,7 +160,7 @@ def test_model_content_skips_missing_parts():
 
 def test_model_content_empty_result_mentions_radius():
     content = places._to_model_content([], LOCATION)
-    assert "500m" in content and "결과가 없" in content
+    assert "500m" in content and "결과 없" in content
 
 
 def test_artifact_shape_is_json_serializable():
