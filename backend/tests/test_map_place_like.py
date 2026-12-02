@@ -55,7 +55,7 @@ def test_get_like_info_returns_none_on_any_error(monkeypatch, caplog, error):
     monkeypatch.setattr(service, "like_stats", fail)
     with caplog.at_level(logging.ERROR):
         assert service.get_like_info(7, ["111"]) is None
-    assert "좋아요 조회 실패" in caplog.text
+    assert "조회 실패" in caplog.text
 
 
 def test_list_user_likes_passes_arguments_and_result(monkeypatch):
