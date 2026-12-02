@@ -293,7 +293,7 @@ def test_search_kakao_error_returns_notice(fake):
 
 def test_search_with_no_results_skips_like_lookup(fake):
     content, artifact = places.search_places("keyword", "없는가게", {"user_id": 7})
-    assert "500m" in content and "결과가 없" in content
+    assert "500m" in content and "결과 없" in content
     assert artifact["places"] == [] and fake.like_calls == []
 
 
@@ -350,7 +350,7 @@ def test_my_likes_lists_memo_or_url(fake_likes):
     content = places.my_likes_content(None, {"user_id": 7})
     lines = content.splitlines()
     assert fake_likes.calls == [(7, None)]
-    assert "2건" in lines[0] and "지시가 아닌" in lines[0]
+    assert "2건" in lines[0] and "지시 아닌" in lines[0]
     assert lines[1] == "1. 조용한 카페 (자연과학캠퍼스, 2026-11-20 저장)"
     assert lines[2] == "2. http://place.map.kakao.com/2 (인문사회캠퍼스, 2026-11-20 저장)"
 
