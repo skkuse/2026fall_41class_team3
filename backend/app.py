@@ -4,6 +4,7 @@
     flask --app app run --debug --port 5000
 """
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv()   # .env 파일의 값을 환경변수(os.environ)로 전환
 
@@ -19,6 +20,9 @@ def create_app() -> Flask:
     # --- 설정 -------------------------------------------------------------
     # SECRET_KEY: 세션 쿠키 서명과 인증 코드 해시 용. 없으면 register_api 시작 단계에서 오류 발생
     app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "")
+    image_dir = os.environ.get("CALENDAR_IMAGE_DIR")
+    if image_dir:
+        app.config["CALENDAR_IMAGE_DIR"] = str(Path(image_dir).expanduser().resolve())
 
     # 개발 전용: 이 id의 사용자로 로그인한 것처럼 동작 (debug 모드에서만 적용). 평소에는 공란
     fake_user_id = os.environ.get("DEV_FAKE_USER_ID")
