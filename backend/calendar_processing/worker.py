@@ -9,7 +9,7 @@ from typing import Protocol
 
 from dotenv import load_dotenv
 
-from .contracts import Board
+from .board_mapping import BOARD_MAPPING, list_boards
 from .images import ImageStore
 from .openai_agent import OpenAIAgent
 from .processor import Processor
@@ -83,8 +83,11 @@ def main(argv=None) -> int:
     sources = parser.add_mutually_exclusive_group(required=True)
     sources.add_argument("--input", help="크롤링 결과 .json 또는 .jsonl 파일")
     sources.add_argument("--stdin", action="store_true", help="표준 입력에서 JSONL 수신")
-    sources.add_argument("--list-boards", action="store_true", help="DB에서 조회한 게시판·학과 매핑만 출력")
+    sources.add_argument("--list-boards", action="store_true", help="코드에 저장한 게시판·학과 매핑만 출력 (DB 연결 없음)")
     args = parser.parse_args(argv)
+    if args.list_boards:
+        print(json.dumps({"boards": list_boards()}, ensure_ascii=False))
+        return 0
     if not args.db_path:
         parser.error("--db-path 또는 DB_PATH가 필요합니다.")
     if not args.list_boards and not args.image_dir:
@@ -99,15 +102,9 @@ def main(argv=None) -> int:
         database = Path(args.db_path).expanduser().resolve()
         if not database.is_file():
             raise ValueError("DB_FILE_NOT_FOUND")
-        engine = make_engine(str(database), read_only=args.list_boards)
+        engine = make_engine(str(database))
         configure(engine)
-        rows = schedules.get_calendar_board_mappings()
-        if args.list_boards:
-            print(json.dumps({"boards": rows}, ensure_ascii=False))
-            return 0
-        if not rows:
-            raise ValueError("NO_MAPPED_BOARDS")
-        boards = {row["board_id"]: Board(tuple(row["department_ids"]), row["department_name"]) for row in rows}
+        boards = dict(BOARD_MAPPING)
         # 잘못된 파일로 모델 호출을 시작하지 않도록 입력을 먼저 준비한다.
         source = StdinSource() if args.stdin else FileSource(args.input)
         agent = OpenAIAgent(model=args.model, timeout=args.timeout)
@@ -121,8 +118,7 @@ def main(argv=None) -> int:
     except Exception as error:
         # 본문·모델 응답·비밀키가 들어갈 수 있는 원래 예외는 출력하지 않는다.
         code = str(error)
-        known = {"DB_FILE_NOT_FOUND", "NO_MAPPED_BOARDS", "INVALID_JSON_FILE", "JSON_ARRAY_OR_OBJECT_REQUIRED",
-                 "UNDERGRADUATE_DEPARTMENT_MAPPING_INCOMPLETE", "OPENAI_API_KEY_REQUIRED"}
+        known = {"DB_FILE_NOT_FOUND", "INVALID_JSON_FILE", "JSON_ARRAY_OR_OBJECT_REQUIRED", "OPENAI_API_KEY_REQUIRED"}
         logger.error(json.dumps({"status": "FAILED", "error": code if code in known else f"{stage}_FAILED"}))
         return 1
     finally:

@@ -1,8 +1,8 @@
 """수동 파일 입력·DB 매핑·배치 실패 격리를 실제 임시 DB로 검증한다."""
 import json
 import logging
+import re
 import sys
-from hashlib import sha256
 from io import StringIO
 from pathlib import Path
 from unittest.mock import Mock
@@ -85,7 +85,9 @@ def test_receive_failure_is_not_retried(worker):
     source.receive.assert_called_once()
 
 
-def test_json_batch_uses_db_mapping_and_skips_saved_notices(worker, prepared_database, tmp_path, monkeypatch, capsys):
+def test_json_batch_uses_fixed_mapping_without_metadata_queries(worker, prepared_database, tmp_path, monkeypatch, capsys):
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
     from db import schedules
     from db.engine import configure, make_engine
     from tests.test_calendar_processing import notice
@@ -94,8 +96,17 @@ def test_json_batch_uses_db_mapping_and_skips_saved_notices(worker, prepared_dat
     posts = [notice(boardId=58), notice(boardId=58), notice(boardId=3, noticeId="0002")]
     path = tmp_path / "posts.json"
     path.write_text(json.dumps(posts, ensure_ascii=False), encoding="utf-8")
-    assert worker.main(["--input", str(path), "--db-path", str(prepared_database),
-                        "--image-dir", str(tmp_path / "images")]) == 0
+    statements = []
+    def record_sql(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+    event.listen(Engine, 'before_cursor_execute', record_sql)
+    try:
+        assert worker.main(["--input", str(path), "--db-path", str(prepared_database),
+                            "--image-dir", str(tmp_path / "images")]) == 0
+    finally:
+        event.remove(Engine, 'before_cursor_execute', record_sql)
+    assert statements  # 중복 공지 확인·일정 저장은 여전히 DB를 사용한다.
+    assert not any(re.search(r'\b(?:FROM|JOIN)\s+(?:board|department|faculty)\b', sql, re.I) for sql in statements)
     summary = json.loads(capsys.readouterr().out)
     assert summary["processedCount"] == 3
     assert summary["statuses"] == {"COMPLETED": 2, "PARTIAL": 0, "EXCLUDED": 1, "FAILED": 0}
@@ -144,19 +155,25 @@ def test_failed_post_is_logged_and_following_post_saved(worker, prepared_databas
     assert summary["statuses"]["FAILED"] == summary["statuses"]["COMPLETED"] == 1
 
 
-def test_board_preview_is_read_only_and_requires_no_model_key(worker, prepared_database, monkeypatch, capsys):
+def test_board_preview_needs_no_database_or_model_key(worker, monkeypatch, capsys):
+    from db import engine
+
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("DB_PATH", raising=False)
+    monkeypatch.delenv("CALENDAR_IMAGE_DIR", raising=False)
+    monkeypatch.setattr(worker, 'load_dotenv', lambda: None)
     factory = Mock()
     monkeypatch.setattr(worker, "OpenAIAgent", factory)
-    before = sha256(prepared_database.read_bytes()).hexdigest()
-    assert worker.main(["--list-boards", "--db-path", str(prepared_database)]) == 0
+    engine_factory = Mock(side_effect=AssertionError('매핑 확인에서 DB에 연결하면 안 됩니다.'))
+    monkeypatch.setattr(engine, 'make_engine', engine_factory)
+    assert worker.main(["--list-boards"]) == 0
     mappings = {row["board_id"]: row for row in json.loads(capsys.readouterr().out)["boards"]}
     assert mappings[58]["department_ids"] == [50]
     assert mappings[60]["department_ids"] == [73]
     assert mappings[3]["department_ids"] == [1, 2, 3, 4, 5]
     assert {1, 2, 4, 59}.isdisjoint(mappings)
     factory.assert_not_called()
-    assert sha256(prepared_database.read_bytes()).hexdigest() == before
+    engine_factory.assert_not_called()
 
 
 @pytest.mark.parametrize("content", ['invalid JSON', '"not a post"'])
@@ -174,6 +191,7 @@ def test_missing_database_is_not_created(worker, tmp_path, monkeypatch):
     factory = Mock()
     monkeypatch.setattr(worker, "OpenAIAgent", factory)
     missing = tmp_path / "missing" / "app.db"
-    assert worker.main(["--list-boards", "--db-path", str(missing)]) == 1
+    assert worker.main(["--input", str(tmp_path / 'posts.json'), "--db-path", str(missing),
+                        "--image-dir", str(tmp_path / 'images')]) == 1
     assert not missing.parent.exists()
     factory.assert_not_called()
