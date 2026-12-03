@@ -168,6 +168,14 @@ def test_agent_failure_no_retry_no_raw_error_log(pipeline, caplog, stage):
     ({"end_at": None}, "2026-12-01T05:00:00Z", "2026-12-01T15:00:00Z", True),
     ({"start_at": "2026-12-31", "end_at": None, "isAllDay": True},
      "2026-12-30T15:00:00Z", "2026-12-31T15:00:00Z", True),
+    ({"start_at": "2026-12-01", "end_at": "2026-12-05T17:00:00+09:00", "isAllDay": False},
+     "2026-11-30T15:00:00Z", "2026-12-05T08:00:00Z", False),
+    ({"start_at": "2026-12-15", "end_at": "2026-12-15T16:30:00+09:00", "isAllDay": False},
+     "2026-12-14T15:00:00Z", "2026-12-15T07:30:00Z", False),
+    ({"start_at": "2026-12-01", "end_at": "2026-12-01T12:00:00Z", "isAllDay": False},
+     "2026-11-30T15:00:00Z", "2026-12-01T12:00:00Z", False),
+    ({"start_at": "2026-12-31", "end_at": "2027-01-02T17:00:00+09:00", "isAllDay": False},
+     "2026-12-30T15:00:00Z", "2027-01-02T08:00:00Z", False),
 ])
 def test_date_correction(modules, fields, start, end, note):
     _, dates, _, _ = modules
@@ -178,13 +186,69 @@ def test_date_correction(modules, fields, start, end, note):
 
 @pytest.mark.parametrize("fields", [{"start_at": "2026-02-30"}, {"start_at": "2026-12-01T14:00"},
                                     {"end_at": "2026-12-01T01:00:00Z"},
-                                    {"start_at": "2026-12-01"}, {"isAllDay": True}])
+                                    {"start_at": "2026-12-01", "end_at": "2026-12-02"},
+                                    {"start_at": "2026-12-01", "end_at": None},
+                                    {"start_at": "2026-12-01", "end_at": "2026-12-01T00:00:00+09:00"},
+                                    {"start_at": "2026-12-01", "isAllDay": True}, {"isAllDay": True}])
 def test_invalid_dates_exclude_candidate(pipeline, fields):
     run, agent, repository = pipeline
     agent.extract.return_value = extracted(candidate(**fields))
     result = run.process(notice())
     assert result["status"] == "FAILED" and result["excludedCount"] == 1
     repository.save_event_changes.assert_not_called()
+
+
+@pytest.mark.parametrize("fields,expected_start,expected_end", [
+    ({"start_at": "2026-12-01", "end_at": "2026-12-05T17:00:00+09:00", "isAllDay": False},
+     "2026-11-30T15:00:00Z", "2026-12-05T08:00:00Z"),
+    ({"start_at": "2026-12-07T09:00:00+09:00", "end_at": "2026-12-10T17:00:00+09:00",
+      "isAllDay": False, "summary": "학과 공통 교육 기간 중 매일 09~17시 운영"},
+     "2026-12-07T00:00:00Z", "2026-12-10T08:00:00Z"),
+    ({"start_at": "2026-12-07", "end_at": "2026-12-10", "isAllDay": True},
+     "2026-12-06T15:00:00Z", "2026-12-10T15:00:00Z"),
+])
+def test_continuous_period_creates_one_schedule_and_one_calendar_event(
+        modules, tmp_path, fields, expected_start, expected_end):
+    contracts, _, images, processor = modules
+    from flask import Flask
+    from sqlalchemy import func, select
+    from api.calendar import bp
+    from db import schedules
+    from db.engine import configure, init_db, make_engine, session_scope
+    from db.models import Schedule
+    from db.seed_data import load_reference
+
+    engine = make_engine(str(tmp_path / "continuous.db"))
+    init_db(engine)
+    configure(engine)
+    load_reference()
+    event = candidate(**fields)
+    agent = Mock()
+    agent.extract.return_value = extracted(event)
+    agent.verify.return_value = {"results": [checked()]}
+    run = processor.Processor(agent, schedules, {58: contracts.Board((50,), "소프트웨어학과")},
+                              images.ImageStore(tmp_path / "images"))
+    try:
+        result = run.process(notice(boardId=58))
+        assert result["status"] == "COMPLETED" and result["savedCount"] == 1
+        with session_scope() as session:
+            assert session.scalar(select(func.count()).select_from(Schedule)) == 1
+            row = session.scalar(select(Schedule))
+            assert row.start_at == expected_start and row.end_at == expected_end
+            assert row.description == event["summary"]
+        app = Flask(__name__)
+        app.register_blueprint(bp)
+        response = app.test_client().get("/api/departments/50/events?month=2026-12")
+        assert response.status_code == 200
+        displayed, = response.json["events"]
+        assert displayed["isAllDay"] == fields["isAllDay"]
+        assert displayed["summary"] == event["summary"]
+        if fields["isAllDay"]:
+            assert displayed["startAt"] == "2026-12-07" and displayed["endAt"] == "2026-12-11"
+        else:
+            assert displayed["startAt"] == expected_start and displayed["endAt"] == expected_end
+    finally:
+        engine.dispose()
 
 
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\nexample").decode()
