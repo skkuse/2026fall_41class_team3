@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import case, delete, func, insert, select
 
 from .engine import session_scope
-from .models import (Board, CalendarExport, Department, Faculty, GoogleConnection, Schedule, ScheduleProcessing,
+from .models import (CalendarExport, Department, Faculty, GoogleConnection, Schedule, ScheduleProcessing,
                      t_schedule_department)
 from .util import decrypt_text, encrypt_text, from_dt, now
 
@@ -18,7 +18,6 @@ _TIME_RE = re.compile(
     r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})?)?"
 )
 KINDS = {"학사일정", "학과 행사", "공지 마감"}
-UNDERGRADUATE_DEPARTMENTS = ("인문과학계열", "사회과학계열", "자연과학계열", "공학계열", "자유전공계열")
 
 
 def _utc_time(value: str) -> str:
@@ -50,42 +49,6 @@ def get_all_faculties_with_departments() -> list[dict]:
         if did is not None:
             f["departments"].append({"id": did, "name": dname})
     return list(out.values())
-
-
-def get_calendar_board_mappings() -> list[dict]:
-    """활성 게시판과 선택 가능한 학과를 DB 관계로 연결한다. ID를 설정 파일에 복제하지 않는다."""
-    with session_scope() as s:
-        rows = s.execute(
-            select(Board.board_id, Board.name, Department.dept_id, Department.name)
-            .join(Department, Board.dept_id == Department.dept_id)
-            .where(Board.is_active == 1, Board.scope == "DEPT", Department.is_selectable == 1)
-            .order_by(Board.board_id)
-        ).all()
-        result = [{"board_id": bid, "board_name": name, "department_ids": [did], "department_name": dept}
-                  for bid, name, did, dept in rows]
-        # 제공 초기 데이터의 학부대학 공지는 SCHOOL이며 dept_id/faculty_id가 비어 있다.
-        # 이 게시판만 기존 합의에 따라 학부대학의 다섯 계열에 연결한다.
-        common_boards = s.execute(
-            select(Board.board_id, Board.name)
-            .where(Board.is_active == 1, Board.name == "학부대학 공지", Board.scope == "SCHOOL",
-                   Board.dept_id.is_(None), Board.faculty_id.is_(None))
-        ).all()
-        if common_boards:
-            departments = s.execute(
-                select(Department.dept_id, Department.name)
-                .join(Faculty, Faculty.faculty_id == Department.faculty_id)
-                .where(Faculty.name == "학부대학", Department.is_selectable == 1,
-                       Department.name.in_(UNDERGRADUATE_DEPARTMENTS))
-                .order_by(Department.dept_id)
-            ).all()
-            if len(departments) != 5 or {name for _, name in departments} != set(UNDERGRADUATE_DEPARTMENTS):
-                raise ValueError("UNDERGRADUATE_DEPARTMENT_MAPPING_INCOMPLETE")
-            department_name = "학부대학 소속 전체 계열(" + "·".join(
-                name.removesuffix("계열") for _, name in departments) + ")"
-            result.extend({"board_id": bid, "board_name": name,
-                           "department_ids": [did for did, _ in departments], "department_name": department_name}
-                          for bid, name in common_boards)
-    return sorted(result, key=lambda row: row["board_id"])
 
 
 def _event(e: Schedule) -> dict:
