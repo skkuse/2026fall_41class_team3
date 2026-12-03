@@ -1,6 +1,5 @@
-"""에이전트 모듈 임시 스텁. 향후 실제 구현으로 교체 (함수 이름과 반환 형식은 유지)."""
+"""에이전트 모듈. 서버(chat.py)는 run_agent 와 prepare_history 만 쓴다."""
+from agent.history import prepare_history
+from agent.runner import run_agent
 
-
-def run_agent(message, context, system_prompt):
-    """(reply, artifacts) 반환"""
-    return "미구현", []
+__all__ = ["run_agent", "prepare_history"]

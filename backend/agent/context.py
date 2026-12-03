@@ -1,0 +1,61 @@
+"""요청 하나의 에이전트 실행 상태. 모델에는 보이지 않고, 도구가 runtime.context 로만 읽는다."""
+import logging
+import threading
+import time
+from dataclasses import dataclass, field
+
+log = logging.getLogger(__name__)
+
+MAX_MODEL_CALLS = 6          # 팀 확정: 모델 호출 6회
+MAX_TOOL_CALLS = 8           # 팀 확정: 도구 호출 8회
+TOTAL_LIMIT_SEC = 60         # 팀 확정: 큐 대기 포함 60초
+
+NOTICE_TOOL_LIMIT = "도구 호출 횟수 상한 도달. 추가 호출 없이 답변 완성할 것."
+NOTICE_TIMEOUT = "처리 시간 상한 도달. 추가 호출 없이 답변 완성할 것."
+NOTICE_TOOL_ERROR = "도구 실행 중 오류. 사용자에게 잠시 후 다시 시도 안내 할 것."
+
+
+@dataclass
+class AgentContext:
+    user_id: int | None = None
+    department_id: int | None = None
+    campus: str | None = None
+    location: dict | None = None
+    conversation_id: str | None = None
+    deadline: float = field(default_factory=lambda: time.monotonic() + TOTAL_LIMIT_SEC)
+    artifacts: list = field(default_factory=list)    # 도구가 모은 지도 artifact (호출 순서)
+    trace: list = field(default_factory=list)        # 도구 호출 기록 (저장 후 tool_call 테이블에 적재)
+    _started: int = field(default=0, init=False, repr=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
+
+    def place_context(self) -> dict:
+        """tools/places.py 가 읽는 값. user_id, campus, location"""
+        return {"user_id": self.user_id, "campus": self.campus, "location": self.location}
+
+    def run_tool(self, name: str, tool_input: dict, fn):
+        """도구 본문 fn 을 상한과 시간 확인 후 실행한다. 예외 대신 안내 문구를 돌려준다.
+
+        fn 은 content(str) 또는 (content, artifact) 를 반환. 장소가 있는 artifact 만 모은다.
+        tool_input 에는 모델이 넘긴 인자만 담는다 (user_id 같은 서버 값 제외).
+        """
+        if time.monotonic() >= self.deadline:
+            return NOTICE_TIMEOUT
+        with self._lock:                        # 도구가 병렬로 불려도 상한을 넘지 않게 시작 때 센다
+            if self._started >= MAX_TOOL_CALLS:
+                return NOTICE_TOOL_LIMIT
+            self._started += 1
+        start = time.monotonic()
+        try:
+            out = fn()
+            content, artifact = out if isinstance(out, tuple) else (out, None)
+            ok = True
+        except Exception:
+            log.exception("도구 실행 실패: %s", name)
+            content, artifact, ok = NOTICE_TOOL_ERROR, None, False
+        with self._lock:
+            if artifact and artifact.get("places"):
+                self.artifacts.append(artifact)
+            self.trace.append({"tool_name": name, "tool_input": tool_input, "success": ok,
+                               "result_summary": content[:200],
+                               "duration_ms": int((time.monotonic() - start) * 1000)})
+        return content
