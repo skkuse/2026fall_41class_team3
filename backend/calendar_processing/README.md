@@ -1,0 +1,121 @@
+# 수동 크롤링 결과를 캘린더 일정으로 저장
+
+현재 실행 흐름은 `수동 크롤링 스크립트 → JSON/JSONL 파일 → 일회성 Worker → Agent 추출·검증 → DB 저장`이다.
+파일을 끝까지 처리하면 종료하며 작업 큐나 상시 실행 서버는 필요 없다. 웹페이지에서 게시글을 수집하는
+크롤러 자체는 이 모듈에 포함하지 않는다. 캘린더 조회 API는 별도 Flask 프로세스에서 같은 DB를 읽는다.
+
+## 실행 준비
+
+`backend/requirements.txt`를 설치하고 기존 DB 파일과 API·Worker가 공유할 이미지 폴더를 지정한다.
+이 프로그램은 스키마와 초기 데이터를 생성하거나 변경하지 않는다. DB가 없으면 `DB_FILE_NOT_FOUND`로 종료한다.
+DB 담당자가 제공한 초기 데이터로 DB를 먼저 준비해야 한다.
+
+PowerShell에서 `backend/`를 작업 디렉터리로 실행한다. DB 경로의 상대 위치도 이 디렉터리 기준이다.
+`.env`가 있으면 읽으며 환경변수 또는 CLI 옵션으로 경로를 지정할 수 있다.
+
+```powershell
+$env:DB_PATH = '../data/app.db'
+$env:CALENDAR_IMAGE_DIR = 'C:\calendar-data\images'
+# OPENAI_API_KEY는 로컬 환경 또는 .env에 설정한다.
+```
+
+## 게시판과 학과 확인
+
+```powershell
+..\.venv\Scripts\python.exe -m calendar_processing.worker --list-boards
+```
+
+이 명령은 API 키나 이미지 폴더 설정 없이 DB의 매핑을 JSON으로 출력한다. DB는 읽기 전용으로 연다.
+별도 `boards.json`이나 학과명·ID 상수 목록을 작성하지 않는다.
+
+- 일반 게시판: `board.is_active = 1`, `board.scope = DEPT`이고 연결된 `department.is_selectable = 1`인 행을 사용한다.
+  `board.board_id → board.dept_id → department.dept_id/name`으로 학과 ID와 Agent에 전달할 학과명을 얻는다.
+- 같은 학과에 여러 게시판이 있으면 각 게시판이 같은 학과로 연결된다. 선택 제외 중간 학부와 비활성 게시판은 처리하지 않는다.
+- 예외: 제공 초기 데이터의 `학부대학 공지`는 `scope = SCHOOL`이고 `dept_id`, `faculty_id`가 비어 있다.
+  이 이름의 게시판만 `faculty.name = 학부대학` 아래 인문과학·사회과학·자연과학·공학·자유전공계열에 연결한다.
+  ID는 조회 결과를 사용하며 다섯 계열이 모두 없으면 처리 시작 전에 오류를 낸다. 다른 학교·단과대학 공통 게시판은 제외한다.
+- 초기 데이터 기준 예: `58 → [50]` 소프트웨어학과, `60 → [73]` 데이터사이언스융합전공,
+  `3 → [1, 2, 3, 4, 5]` 학부대학 공통 게시판. 실제 실행은 DB의 현재 값을 사용한다.
+- 매핑은 실행 시작 시 한 번 읽는다. DB의 소속·활성 상태를 바꿨다면 다음 실행부터 반영된다.
+
+## 크롤러 결과 필드
+
+JSON은 게시글 객체 한 건 또는 게시글 배열, JSONL은 한 줄당 게시글 한 건이다. 파일 인코딩은 UTF-8이며 BOM도 허용한다.
+
+| 필드 | 형식과 의미 |
+|---|---|
+| boardId | **양의 정수**. `--list-boards`에서 확인한 실제 `board.board_id`. 문자열·학과 ID·게시판 URL은 허용하지 않는다. |
+| noticeId | 비어 있지 않은 문자열. 원본 게시글 번호이며 앞자리 0을 보존한다. |
+| title | 원본 공지 제목. `notice_title`에 그대로 저장한다. |
+| content | 공지 본문 전체. 비어 있으면 제외하며 원문 본문은 DB에 저장하지 않는다. |
+| sourceUrl | 유효한 HTTP/HTTPS 원문 링크. |
+| images | 선택적인 배열. 각 항목은 `contentType`, `dataBase64`를 포함한다. 없으면 생략하거나 빈 배열. |
+
+형식 예시이며 실제 공지로 사용하는 데이터는 아니다.
+
+```json
+[
+  {
+    "boardId": 58,
+    "noticeId": "000123",
+    "title": "크롤러가 수집한 공지 제목",
+    "content": "크롤러가 수집한 공지 본문 전체",
+    "sourceUrl": "https://example.edu/notices/123",
+    "images": []
+  }
+]
+```
+
+크롤링 스크립트에서는 `Path('posts.json').write_text(json.dumps(posts, ensure_ascii=False), encoding='utf-8')`
+처럼 저장한다. 게시글에 `departmentId`를 넣을 필요가 없다. Worker가 DB의 게시판 연결을 조회한다.
+
+## 파일 처리
+
+```powershell
+..\.venv\Scripts\python.exe -m calendar_processing.worker --input 'C:\crawl-output\posts.json'
+..\.venv\Scripts\python.exe -m calendar_processing.worker --input 'C:\crawl-output\posts.jsonl'
+```
+
+`--db-path`, `--image-dir` 옵션으로 환경변수를 덮어쓸 수 있다. `.jsonl`과 `.ndjson`은 줄 단위로 읽고,
+그 외 파일은 JSON으로 읽는다. JSONL 표준 입력을 직접 전달하려면 `--stdin`을 사용하고 EOF로 종료한다.
+모델 기본값은 `gpt-5`, 제한 시간은 120초다. `--model` 또는 `OPENAI_CALENDAR_MODEL`, `--timeout`으로 조절한다.
+실제 분석 실행에는 유효한 OpenAI API 키와 네트워크가 필요하다.
+
+처리 순서는 입력 검증 → DB 매핑 확인 → `board_id + notice_id` 기저장 확인 → 추출 1회 → 후보가 있으면 검증 1회
+→ 중복·탈락 후보 제외 → 날짜·배타적 종료 보정과 UTC 변환 → 첫 이미지 저장 → 일정·전체 학과 연결의 단일 트랜잭션 저장이다.
+학부대학 공통 일정은 일정 한 행을 다섯 계열에 연결한다. JSON 구문이 깨진 파일은 분석 전에 중단하며,
+JSONL의 잘못된 한 줄이나 개별 게시글의 실패는 기록한 뒤 다음 게시글을 처리한다.
+
+- 이미 저장된 공지는 Agent 호출 전에 건너뛴다. 실패·제외되어 일정이 없는 공지는 파일을 다시 실행하면 재처리될 수 있다.
+- Agent는 짧은 일정 제목·요약·기간·종류 등을 추출한다. 이미지·첨부파일을 Agent에 전달하지 않는다.
+- 날짜만 있는 종료값은 다음 날 한국 자정으로 보정한다. 종료 정보가 없으면 시작일 다음 날 한국 자정과 안내를 추가한다.
+- 저장할 일정이 있는 공지의 첫 이미지 한 장만 저장하고 모든 정상 후보가 공유한다. PNG/JPEG/GIF/WebP를 지원한다.
+  이미지 저장 실패는 `image_path = NULL`로 처리하며 DB 저장 오류는 전체 롤백하고 생성한 이미지를 정리한다.
+- 단일 Worker만 실행한다. 자동 재시도·큐 재등록·명시적 ACK는 구현하지 않는다.
+
+## 결과와 오류
+
+공지별 JSON 로그는 표준 오류로, 마지막 배치 집계는 표준 출력으로 내보낸다. 로그에는 본문·evidence·모델 원문·비밀키를 기록하지 않는다.
+
+- `COMPLETED`: 정상 일정 저장 완료. 중복 후보만 정리한 경우도 포함한다.
+- `PARTIAL`: 일부 후보 탈락 후 나머지 저장.
+- `EXCLUDED`: 잘못된 입력, 매핑되지 않은 게시판, 기저장 공지 또는 추출 일정 없음.
+- `FAILED`: 모델 호출·응답 구조·DB 오류 또는 모든 후보 검증 탈락.
+
+집계에는 `processedCount`와 상태별 개수가 담긴 `statuses`를 포함한다. FAILED가 한 건이라도 있으면 종료 코드 1,
+그 외 정상 입력 종료는 0, 사용자 중단은 130이다. 실패가 있어도 뒤의 게시글은 계속 처리한다.
+
+## API에서 확인
+
+Flask와 Worker에 **동일한 DB_PATH와 CALENDAR_IMAGE_DIR**를 설정한다. 공통 앱은 `flask --app app run`으로,
+캘린더만 확인하는 로컬 앱은 `flask --app calendar_app:create_app run --port 5001`로 실행한다.
+다음 조회 요청부터 새 일정이 보인다. 프론트가 이미 캐싱한 데이터의 갱신 시점은 기존 조회 계약을 따른다.
+
+`GET /api/departments/50/events?month=2026-12` 등으로 조회하고 응답의 `imageUrl`로 이미지를 읽는다.
+Worker는 기존 채팅 `agent.run_agent`와 독립적인 캘린더 Agent를 사용한다.
+
+## 테스트
+
+저장소 루트에서 `.venv\Scripts\python.exe -m pytest backend/tests -q`로 실행한다.
+테스트는 임시 DB와 제공 초기 데이터, 대체 GPT HTTP 응답을 사용한다. JSON/JSONL/표준 입력을 별도 Worker 프로세스에서
+처리하고 API 프로세스로 일정·이미지·공통 계열 연결·중복 생략을 확인한다. 실제 GPT의 정확도 검증이나 사이트별 크롤러 실행은 별도다.
