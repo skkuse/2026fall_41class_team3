@@ -12,7 +12,7 @@ os.environ.setdefault("DB_SECRET_KEY", base64.b64encode(b"k" * 32).decode())
 from db import configure, init_db, make_engine, seed_data, user  # noqa: E402
 from db import schedules as sc  # noqa: E402
 from db.engine import session_scope  # noqa: E402
-from db.models import Board, Schedule, t_schedule_department  # noqa: E402
+from db.models import Board, Department, Schedule, t_schedule_department  # noqa: E402
 
 BOARD = 1          # seed 게시판 id (board.board_id)
 
@@ -152,3 +152,33 @@ def test_one_bad_candidate_or_department_rolls_back_all_rows():
     with pytest.raises(IntegrityError):
         sc.save_event_changes([ev("2026-11-20")], [1, 99999])
     assert not sc.has_saved_notice(BOARD, "100")
+
+
+def test_board_mapping_uses_database_relationships_and_undergraduate_exception():
+    mappings = {row["board_id"]: row for row in sc.get_calendar_board_mappings()}
+    assert mappings[58]["department_ids"] == [50]
+    assert mappings[58]["department_name"] == "소프트웨어학과"
+    assert mappings[60]["department_ids"] == [73]
+    assert mappings[3]["department_ids"] == [1, 2, 3, 4, 5]
+    assert {1, 2, 4, 59}.isdisjoint(mappings)  # 학교·단과대학 및 선택 제외 학부 게시판
+    with session_scope() as s:
+        s.get(Board, 58).dept_id = 73
+        s.get(Department, 73).name = "변경된 전공명"
+        s.get(Board, 60).is_active = 0
+    changed = {row["board_id"]: row for row in sc.get_calendar_board_mappings()}
+    assert changed[58]["department_ids"] == [73]
+    assert changed[58]["department_name"] == "변경된 전공명"
+    assert 60 not in changed
+
+
+def test_board_mapping_excludes_unselectable_departments():
+    with session_scope() as s:
+        s.get(Department, 50).is_selectable = 0
+    assert 58 not in {row["board_id"] for row in sc.get_calendar_board_mappings()}
+
+
+def test_undergraduate_mapping_requires_all_five_departments():
+    with session_scope() as s:
+        s.get(Department, 5).is_selectable = 0
+    with pytest.raises(ValueError, match="UNDERGRADUATE_DEPARTMENT_MAPPING_INCOMPLETE"):
+        sc.get_calendar_board_mappings()
