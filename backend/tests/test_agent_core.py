@@ -18,16 +18,38 @@ EMPTY_MAP = {"type": "map", "center": {"label": "x", "lat": 1, "lng": 2}, "place
 def test_run_tool_records_and_collects_artifact():
     ctx = AgentContext(user_id=7)
     assert ctx.run_tool("t", {"query": "김밥"}, lambda: ("내용", MAP)) == "내용"
-    assert ctx.artifacts == [MAP]
+    assert ctx.final_artifacts() == [MAP]
     entry = ctx.trace[0]
     assert (entry["tool_name"], entry["tool_input"], entry["success"]) == ("t", {"query": "김밥"}, True)
     assert "user_id" not in entry["tool_input"]
 
 
-def test_empty_places_artifact_not_collected():
+def test_empty_places_artifact_is_collected():
     ctx = AgentContext()
     ctx.run_tool("t", {}, lambda: ("결과 없음", EMPTY_MAP))
-    assert ctx.artifacts == [] and len(ctx.trace) == 1
+    assert ctx.final_artifacts() == [EMPTY_MAP] and len(ctx.trace) == 1
+
+
+def test_final_artifacts_drops_empty_when_results_exist():
+    ctx = AgentContext()
+    ctx.run_tool("t", {}, lambda: ("a", MAP))
+    ctx.run_tool("t", {}, lambda: ("b", EMPTY_MAP))          # 뒤의 빈 결과가 앞의 결과를 지우면 안 된다
+    assert ctx.final_artifacts() == [MAP]
+
+
+def test_final_artifacts_keeps_last_empty_only():
+    ctx = AgentContext()
+    first = {**EMPTY_MAP, "n": 1}
+    last = {**EMPTY_MAP, "n": 2}
+    ctx.run_tool("t", {}, lambda: ("a", first))
+    ctx.run_tool("t", {}, lambda: ("b", last))
+    assert ctx.final_artifacts() == [last]
+
+
+def test_no_artifact_stays_empty():
+    ctx = AgentContext()
+    ctx.run_tool("t", {}, lambda: "텍스트만")
+    assert ctx.final_artifacts() == []
 
 
 def test_artifacts_keep_call_order():
@@ -35,7 +57,7 @@ def test_artifacts_keep_call_order():
     first, second = {**MAP, "n": 1}, {**MAP, "n": 2}
     ctx.run_tool("t", {}, lambda: ("a", first))
     ctx.run_tool("t", {}, lambda: ("b", second))
-    assert [a["n"] for a in ctx.artifacts] == [1, 2]
+    assert [a["n"] for a in ctx.final_artifacts()] == [1, 2]
 
 
 def test_tool_exception_becomes_notice():
@@ -44,7 +66,7 @@ def test_tool_exception_becomes_notice():
     def boom():
         raise RuntimeError("x")
     assert ctx.run_tool("t", {}, boom) == NOTICE_TOOL_ERROR
-    assert ctx.trace[0]["success"] is False and ctx.artifacts == []
+    assert ctx.trace[0]["success"] is False and ctx.final_artifacts() == []
 
 
 def test_tool_call_limit():

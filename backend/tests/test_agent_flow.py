@@ -92,6 +92,23 @@ def test_keyword_search_then_answer(monkeypatch, search):
     assert "자연과학" not in str(model.seen)
 
 
+def test_no_results_returns_empty_map_artifact(monkeypatch):
+    empty = {"type": "map", "center": {"label": "c", "lat": 1, "lng": 2}, "places": []}
+    monkeypatch.setattr(places, "search_places", lambda *a: ("결과 없음", empty))
+    reply, artifacts, trace, _ = run(monkeypatch, [
+        ai("", ("search_by_keyword", {"query": "없는가게"})), ai("결과가 없습니다.")])
+    assert reply == "결과가 없습니다." and artifacts == [empty] and len(trace) == 1
+
+
+def test_empty_result_after_found_does_not_erase(monkeypatch):
+    empty = {"type": "map", "center": {"label": "c", "lat": 1, "lng": 2}, "places": []}
+    outputs = iter([("있음", ARTIFACT), ("없음", empty)])
+    monkeypatch.setattr(places, "search_places", lambda *a: next(outputs))
+    _, artifacts, _, _ = run(monkeypatch, [
+        ai("", ("search_by_keyword", {"query": "김밥"})), ai("", ("search_by_keyword", {"query": "없는가게"})), ai("끝")])
+    assert artifacts == [ARTIFACT]
+
+
 def test_two_searches_keep_order(monkeypatch, search):
     reply, artifacts, trace, _ = run(monkeypatch, [
         ai("", ("search_by_keyword", {"query": "김밥"})),
