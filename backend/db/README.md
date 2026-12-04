@@ -5,7 +5,7 @@ SQLite(원본) + SQLAlchemy 2.0 ORM. 다른 파트는 아래 함수만 부르고
 ## 준비
 
 ```bash
-pip install -r backend/requirements.txt
+pip install -r backend/requirements.txt          # 벡터 검색용 chromadb, langchain-openai 포함
 export DB_PATH=data/app.db                      # 기본값 data/app.db
 export DB_SECRET_KEY=$(python -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())")
 ```
@@ -79,6 +79,7 @@ cd backend && python -m db.seed_data   # 단과대학·학과·게시판·관심
 | `conversations` | `create_conversation`, `get_conversation`, `list_conversations`(사이드바), `rename_conversation`, `delete_conversation`, `claim_conversation`(익명 대화 승계) | 채팅 API |
 | `conversations` | `add_message`, `list_messages`, `recall_conversation`(agent tool), `save_summary` | 채팅 API, agent |
 | `conversations` | `log_tool_call`, `log_retrieval`, `list_memories`, `add_memory`, `update_memory`, `delete_memory` | agent |
+| `vector_index` | `build_index()`, `search_documents(query, filters, k)` | 색인 구축(batch), agent 문서 검색 — 아래 "벡터 색인과 문서 검색" |
 | `search` | `search(query, filters, k, vector_search=None)`, `get_chunks`, `chroma_where` | agent (학교정보·규정) |
 | `search` | `rebuild_pending`, `rebuild_chunks`, `chunks_for_indexing`, `pending_tombstones`, `clear_tombstones`, `create_index_config`, `activate_index`, `get_active_index` | 색인(Chroma) 담당 |
 | `regulations` | `upsert_regulation`, `add_regulation_version`, `list_regulations`, `get_article`, `get_annex`, `get_addenda` | 규정 수집, 규정 agent |
@@ -86,11 +87,53 @@ cd backend && python -m db.seed_data   # 단과대학·학과·게시판·관심
 | `evaluation` | `create_eval_set`, `list_eval_questions`, `hit_at_k`, `mrr`, `record_eval_run`, `list_eval_runs` | 규정 agent 평가 |
 
 - 대화: 테이블 `session`이 대화 하나다 (로그인 세션 쿠키와 별개). 익명 대화는 `user_id` 없이 만들고 로그인하면 `claim_conversation`. 첫 user 메시지 앞 30자가 제목. `session`에 `summary`, `summary_upto_seq` 열 추가.
-- 검색: Chroma·BGE-M3 없이도 돌도록 기본은 SQLite 키워드 검색(검색어 단어가 제목·본문에 들어간 비율). `vector_search(query, where, k) -> [(chunk_id, score)]`를 넘기면 벡터 검색 결과에 본문·출처를 채워 준다. 청킹은 임시 규칙 `para-v1`(문단 묶음 800자). 공지가 수정되면 청크를 지우고 tombstone을 남긴다 -> `rebuild_pending`이 다시 만든다.
+- 검색: agent는 보통 `vector_index.search_documents`를 부른다(아래 절). `search.search`만 직접 부르면 Chroma 없이도 돌도록 기본은 SQLite 키워드 검색(검색어 단어가 제목·본문에 들어간 비율). `vector_search(query, where, k) -> [(chunk_id, score)]`를 넘기면 벡터 검색 결과에 본문·출처를 채워 준다. 청킹은 임시 규칙 `para-v1`(문단 묶음 800자). 공지가 수정되면 청크를 지우고 tombstone을 남긴다 -> `rebuild_pending`이 다시 만든다.
 - 규정: 새 버전을 넣으면 이전 버전을 닫고 검색 문서를 새 조문으로 바꾼다. `on_date`로 그날 시행 중이던 조문 조회.
 - 보존: 대화 30일, 익명 대화 1일(SRS '세션 종료 시'의 근사), 인증 코드 1일, 12개월 미접속 예고 -> 30일 뒤 삭제. 예고 메일 발송은 알림 파트.
 
 정리할 것: `users.list_departments`와 `profile.list_departments`는 반환 형식이 달라 둘 다 두었다.
+
+## 벡터 색인과 문서 검색 (`vector_index`, 12-04)
+
+함수 두 개만 부르면 된다.
+
+```python
+from db import vector_index
+
+info = vector_index.build_index()        # {index_id, name, chunk_count, dimension}
+hits = vector_index.search_documents("휴학 신청 기간", filters={"doc_type": "조문"}, k=5)
+```
+
+환경변수:
+
+| 이름 | 기본값 | 뜻 |
+|---|---|---|
+| `OPENAI_API_KEY` | (필수) | 임베딩 호출 (`langchain-openai`의 `OpenAIEmbeddings`) |
+| `EMBEDDING_MODEL` | `text-embedding-3-small` | 임베딩 모델. 색인에 기록되고, 검색 때는 활성 색인의 모델을 쓴다 |
+| `CHROMA_HOST`, `CHROMA_PORT` | 없음, `8000` | 있으면 Chroma 서버(`HttpClient`) |
+| `CHROMA_PATH` | `data/chroma` | `CHROMA_HOST`가 없을 때 파일 저장 위치 (`PersistentClient`) |
+
+`build_index()` 순서:
+1. `search.rebuild_pending()` — `document` 행 중 청크가 없는 것을 청킹 (`para-v1`, 문단 묶음 800자).
+2. 새 Chroma 컬렉션 `chunks-<시각>` 생성 (cosine 거리).
+3. `search.chunks_for_indexing()`으로 100개씩 가져와 "문서 제목 + 청크"를 임베딩, `id = chunk_id`와 메타데이터(`doc_id`, `doc_type`, `trust_level`, `dept_id`, `campus`, `published_year`)만 넣는다. 청크 텍스트는 Chroma에 넣지 않는다.
+4. `index_config`에 기록하고 활성화, tombstone 대기열 비움, 이전 컬렉션 삭제.
+- 매번 전체를 새로 만든다(문서 수가 적어 증분 동기화 대신 단순하게). 공지·규정이 바뀐 뒤 다시 부르면 된다. 색인 중 오류가 나면 만들던 컬렉션을 지우고 이전 색인을 그대로 쓴다.
+- 청크가 하나도 없으면 `ValueError("색인할 청크가 없음")`.
+
+`search_documents(query, filters=None, k=5)` 순서:
+1. 활성 색인이 없으면 `search.search()` 키워드 검색으로 대신한다 (Chroma·API 키 없이도 동작).
+2. 검색어를 임베딩해 Chroma에서 `k×2`개를 찾는다. `filters`는 `chroma_where()`가 Chroma 조건으로 바꾼다.
+3. SQLite에서 청크 텍스트·문서 정보를 붙이고 날짜 조건을 한 번 더 거른 뒤 상위 `k`개.
+- 반환: `[{chunk_id, score, text, doc_id, doc_type, title, source_url, trust_level, published_at, dept_id}]`. `score`는 cosine 유사도(클수록 가까움).
+- `filters` 키: `doc_type`(`조문`·`별표`·`공지사항`, 문자열 또는 목록), `trust_level`, `dept_id`(그 학과 + 학과 무관 문서), `campus`, `published_from`, `published_to`(`YYYY-MM-DD`). 사용자 학과 같은 값은 LLM 인자가 아니라 서버가 context로 넣는다.
+- 검색 기록은 호출하는 쪽이 `conversations.log_retrieval`로 남긴다.
+
+주의:
+- 색인 대상은 `document` 테이블이다. 공지는 `notices.create_notice`·`update_notice_content`, 규정은 `regulations.add_regulation_version`이 `document` 행을 함께 만든다. 수작업 SQL로 `notice`·`article`만 넣으면 `document` 행이 없어 검색에 안 잡힌다.
+- 다른 임베딩 모델(예: BGE-M3)을 쓰려면 `embed_documents(list[str])`, `embed_query(str)`가 있는 객체를 `embeddings=`로 넘기고 `model=`에 이름을 준다. 검색 때도 같은 객체를 넘긴다.
+- LangChain의 `langchain-chroma` 래퍼는 텍스트까지 Chroma에 저장해서 쓰지 않았다(원본은 SQLite 한 곳).
+- 테스트 `tests/test_vector_index.py`는 가짜 임베딩 + 메모리 Chroma라 API 키가 필요 없다.
 
 ## 설계 판단과 알려진 한계
 
