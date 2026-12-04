@@ -4,7 +4,7 @@ import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
 import CampusToggle from "./CampusToggle";
 import MapContainer, { type MapHandle } from "./MapContainer";
-import type { CampusId, LatLng } from "./types";
+import type { CampusId, LatLng, MapMarker } from "./types";
 
 export type SendMessage = (message: string) => void | Promise<void>;
 
@@ -13,6 +13,8 @@ type MapChatViewProps = {
   visible: boolean;
   campus: CampusId;
   onCampusChange: (campus: CampusId) => void;
+  /** App(총괄)이 보관하는 장소 목록. applyMapArtifacts로 만든다. */
+  mapMarkers: MapMarker[];
   /** 총괄의 보내기 함수. 지도 탭에서 보내므로 지도 중심을 location으로 넘긴다. */
   onSendMessage: (message: string, location?: LatLng) => void | Promise<void>;
   /** 총괄의 ChatPanel을 그린다. send는 location을 붙여 onSendMessage를 부른다. */
@@ -27,6 +29,7 @@ export default function MapChatView({
   visible,
   campus,
   onCampusChange,
+  mapMarkers,
   onSendMessage,
   renderChatPanel,
 }: MapChatViewProps) {
@@ -44,7 +47,13 @@ export default function MapChatView({
       className="relative isolate h-[calc(100vh-64px)] overflow-hidden max-[600px]:h-[calc(100vh-58px)]"
       aria-label="학교 주변 지도"
     >
-      <MapContainer ref={setMapHandle} visible={visible} campus={campus} />
+      <MapContainer
+        ref={setMapHandle}
+        visible={visible}
+        campus={campus}
+        markers={mapMarkers}
+        chatOpen={chatOpen}
+      />
 
       <div
         className={cn(

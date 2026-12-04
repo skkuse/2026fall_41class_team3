@@ -1,6 +1,8 @@
 import {
+  useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
   type Ref,
@@ -8,7 +10,10 @@ import {
 import { Button } from "../components/ui/button";
 import { getCampus } from "./campus";
 import { loadKakaoMaps } from "./kakaoLoader";
-import type { CampusId, LatLng } from "./types";
+import PlaceInfoModal from "./PlaceInfoModal";
+import PlaceList from "./PlaceList";
+import PlaceMarker from "./PlaceMarker";
+import type { CampusId, LatLng, MapMarker } from "./types";
 
 /** 부모(MapChatView)가 전송 시점의 지도 중심을 읽을 때 쓴다. */
 export type MapHandle = {
@@ -20,6 +25,9 @@ type MapContainerProps = {
   ref?: Ref<MapHandle>;
   visible: boolean;
   campus: CampusId;
+  markers: MapMarker[];
+  /** 오른쪽 채팅 패널이 열려 있으면 "결과 전체 보기" 때 그만큼 비운다. */
+  chatOpen: boolean;
 };
 
 /** 1km 원이 화면에 들어오는 정도. 화면을 보며 조정한다 (가정 A14). */
@@ -44,6 +52,8 @@ export default function MapContainer({
   ref,
   visible,
   campus,
+  markers,
+  chatOpen,
 }: MapContainerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const circleRef = useRef<kakao.maps.Circle | null>(null);
@@ -51,6 +61,51 @@ export default function MapContainer({
   const [map, setMap] = useState<kakao.maps.Map | null>(null);
   const [loadError, setLoadError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  // 디자인의 selectedPlace는 id로 들고 객체는 markers에서 꺼낸다.
+  // 그래야 좋아요 뒤에도 최신 값이 보이고, 새 결과에 그 장소가 없으면 말풍선이 닫힌다.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  // 다른 캠퍼스에서 검색한 장소는 숨기고 개수만 알린다 (계획 가정 A6).
+  const visibleMarkers = useMemo(
+    () => markers.filter((marker) => marker.campus === campus),
+    [markers, campus],
+  );
+  const hiddenCount = markers.length - visibleMarkers.length;
+  const selectedPlace =
+    visibleMarkers.find((marker) => marker.place_id === selectedId) ?? null;
+
+  const closeInfo = useCallback(() => setSelectedId(null), []);
+
+  // 목록에서 고르면 그 장소로 지도를 옮기고 말풍선을 연다.
+  const selectFromList = useCallback(
+    (placeId: string) => {
+      setSelectedId(placeId);
+      const place = visibleMarkers.find(
+        (marker) => marker.place_id === placeId,
+      );
+      if (map && place) map.panTo(new kakao.maps.LatLng(place.lat, place.lng));
+    },
+    [map, visibleMarkers],
+  );
+
+  // 새 결과가 와도 지도를 자동으로 옮기지 않는다 (가정 A7). 대신 이 버튼으로 모두 보이게 한다.
+  const showAll = useCallback(() => {
+    const container = containerRef.current;
+    if (!map || !container || visibleMarkers.length === 0) return;
+    // 마커만 보는 것이 목적이라 열린 말풍선은 닫는다 (화면 위쪽에서 말풍선이 잘리지 않게).
+    // 확대 수준은 제한하지 않는다: 붙어 있는 장소는 1단계까지 확대해야 구분된다 (사용자 확인 12-04).
+    setSelectedId(null);
+    const bounds = new kakao.maps.LatLngBounds();
+    for (const marker of visibleMarkers)
+      bounds.extend(new kakao.maps.LatLng(marker.lat, marker.lng));
+    const width = container.clientWidth;
+    const narrow = width <= 600;
+    const top = narrow ? 80 : 100;
+    const right = chatOpen && width > 960 ? 410 : 50;
+    const bottom = narrow ? Math.round(container.clientHeight * 0.4) + 30 : 50;
+    const left = narrow ? 40 : 340;
+    map.setBounds(bounds, top, right, bottom, left);
+  }, [map, visibleMarkers, chatOpen]);
 
   // 지도를 만들기 전에 캠퍼스가 바뀌면 그 값을 기억했다가 생성할 때 쓴다.
   useEffect(() => {
@@ -133,6 +188,13 @@ export default function MapContainer({
     return () => observer.disconnect();
   }, [map]);
 
+  // 지도 빈 곳을 누르면 말풍선을 닫는다.
+  useEffect(() => {
+    if (!map) return;
+    kakao.maps.event.addListener(map, "click", closeInfo);
+    return () => kakao.maps.event.removeListener(map, "click", closeInfo);
+  }, [map, closeInfo]);
+
   useImperativeHandle(
     ref,
     () => ({
@@ -147,7 +209,35 @@ export default function MapContainer({
 
   return (
     <div className="absolute inset-0 bg-[#eef1ef]">
-      <div ref={containerRef} className="size-full" />
+      {/* isolate: 카카오 내부 z-index가 목록·말풍선 바깥 요소 위로 올라오지 않게 한다. */}
+      <div ref={containerRef} className="isolate size-full" />
+      {map &&
+        visibleMarkers.map((marker) => (
+          <PlaceMarker
+            key={marker.place_id}
+            map={map}
+            place={marker}
+            selected={marker.place_id === selectedId}
+            onSelect={setSelectedId}
+          />
+        ))}
+      {map && selectedPlace && (
+        <PlaceInfoModal
+          key={selectedPlace.place_id}
+          map={map}
+          place={selectedPlace}
+          onClose={closeInfo}
+        />
+      )}
+      {map && (
+        <PlaceList
+          places={visibleMarkers}
+          selectedId={selectedPlace?.place_id ?? null}
+          onSelect={selectFromList}
+          onShowAll={showAll}
+          hiddenCount={hiddenCount}
+        />
+      )}
       {!map && !loadError && (
         <p
           className="absolute top-1/2 left-1/2 m-0 -translate-1/2 rounded-md border border-solid border-calendar-border bg-white px-3 py-2.5 text-[0.84rem] text-[#252525]"
