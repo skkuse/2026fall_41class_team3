@@ -14,6 +14,8 @@ import PlaceInfoModal from "./PlaceInfoModal";
 import PlaceList from "./PlaceList";
 import PlaceMarker from "./PlaceMarker";
 import type { CampusId, LatLng, MapMarker } from "./types";
+import type { MyLikes } from "./useMyLikes";
+import type { PlaceLikes } from "./usePlaceLike";
 
 /** 부모(MapChatView)가 전송 시점의 지도 중심을 읽을 때 쓴다. */
 export type MapHandle = {
@@ -28,6 +30,8 @@ type MapContainerProps = {
   markers: MapMarker[];
   /** 오른쪽 채팅 패널이 열려 있으면 "결과 전체 보기" 때 그만큼 비운다. */
   chatOpen: boolean;
+  like: PlaceLikes;
+  myLikes: MyLikes;
 };
 
 /** 1km 원이 화면에 들어오는 정도. 화면을 보며 조정한다 (가정 A14). */
@@ -54,6 +58,8 @@ export default function MapContainer({
   campus,
   markers,
   chatOpen,
+  like,
+  myLikes,
 }: MapContainerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const circleRef = useRef<kakao.maps.Circle | null>(null);
@@ -226,6 +232,8 @@ export default function MapContainer({
           key={selectedPlace.place_id}
           map={map}
           place={selectedPlace}
+          like={like}
+          myLikes={myLikes}
           onClose={closeInfo}
         />
       )}

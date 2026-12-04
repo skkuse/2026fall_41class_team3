@@ -1,10 +1,19 @@
-import { MessageSquare, X } from "lucide-react";
-import { useCallback, useState, type ReactNode } from "react";
+import { Heart, MessageSquare, X } from "lucide-react";
+import {
+  useCallback,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
 import { Button } from "../components/ui/button";
 import { cn } from "../lib/utils";
 import CampusToggle from "./CampusToggle";
 import MapContainer, { type MapHandle } from "./MapContainer";
+import MyLikesDialog from "./MyLikesDialog";
 import type { CampusId, LatLng, MapMarker } from "./types";
+import { useMyLikes } from "./useMyLikes";
+import { usePlaceLike } from "./usePlaceLike";
 
 export type SendMessage = (message: string) => void | Promise<void>;
 
@@ -15,6 +24,12 @@ type MapChatViewProps = {
   onCampusChange: (campus: CampusId) => void;
   /** App(총괄)이 보관하는 장소 목록. applyMapArtifacts로 만든다. */
   mapMarkers: MapMarker[];
+  /** App(총괄)의 setMapMarkers. 좋아요 응답에 맞춰 하트와 좋아요 수를 고친다. */
+  onMapMarkersChange: Dispatch<SetStateAction<MapMarker[]>>;
+  /** 로그인 사용자 id. 바뀌면 내 좋아요 목록과 메모를 버린다. */
+  userId: number | null;
+  /** App의 requireLogin. 좋아요 API가 401이면 부른다. */
+  onRequireLogin: () => void;
   /** 총괄의 보내기 함수. 지도 탭에서 보내므로 지도 중심을 location으로 넘긴다. */
   onSendMessage: (message: string, location?: LatLng) => void | Promise<void>;
   /** 총괄의 ChatPanel을 그린다. send는 location을 붙여 onSendMessage를 부른다. */
@@ -30,11 +45,28 @@ export default function MapChatView({
   campus,
   onCampusChange,
   mapMarkers,
+  onMapMarkersChange,
+  userId,
+  onRequireLogin,
   onSendMessage,
   renderChatPanel,
 }: MapChatViewProps) {
   const [mapHandle, setMapHandle] = useState<MapHandle | null>(null);
   const [chatOpen, setChatOpen] = useState(initialChatOpen);
+  const [myLikesOpen, setMyLikesOpen] = useState(false);
+
+  // 401: 내 좋아요 창을 닫고 로그인 창을 연다. 하트 상태는 바꾸지 않는다.
+  const handleUnauthorized = useCallback(() => {
+    setMyLikesOpen(false);
+    onRequireLogin();
+  }, [onRequireLogin]);
+  const myLikes = useMyLikes(userId, handleUnauthorized);
+  const like = usePlaceLike({
+    onMarkersChange: onMapMarkersChange,
+    onUnauthorized: handleUnauthorized,
+    remember: myLikes.remember,
+    forget: myLikes.forget,
+  });
 
   // 지도가 없으면 getCenter()가 undefined라서 location이 빠진다 (FR-MAP-02).
   const send = useCallback<SendMessage>(
@@ -53,6 +85,8 @@ export default function MapChatView({
         campus={campus}
         markers={mapMarkers}
         chatOpen={chatOpen}
+        like={like}
+        myLikes={myLikes}
       />
 
       <div
@@ -66,6 +100,19 @@ export default function MapChatView({
             학교 주변 지도
           </h2>
           <CampusToggle value={campus} onChange={onCampusChange} />
+          {/* 디자인 명세서는 사이드바였지만 사이드바는 대화 내역 자리라 상단 막대에 둔다 (가정 A11). */}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="cursor-pointer"
+            aria-haspopup="dialog"
+            onClick={() =>
+              userId === null ? onRequireLogin() : setMyLikesOpen(true)
+            }
+          >
+            <Heart aria-hidden="true" />내 좋아요
+          </Button>
           {!chatOpen && (
             <Button
               type="button"
@@ -107,6 +154,14 @@ export default function MapChatView({
         </div>
         <div className="min-h-0 flex-1">{renderChatPanel(send)}</div>
       </aside>
+
+      {myLikesOpen && userId !== null && (
+        <MyLikesDialog
+          campus={campus}
+          myLikes={myLikes}
+          onClose={() => setMyLikesOpen(false)}
+        />
+      )}
     </section>
   );
 }

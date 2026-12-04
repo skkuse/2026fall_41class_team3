@@ -9,9 +9,7 @@ import type { LatLng, MapMarker } from "../types";
 
 type MapDevHarnessProps = {
   visible: boolean;
-  /** 3단계(내 좋아요)에서 쓴다. */
   userId: number | null;
-  /** 3단계(좋아요 401)에서 쓴다. */
   onRequireLogin: () => void;
 };
 
@@ -20,7 +18,11 @@ type LastSend = { message: string; location?: LatLng };
 const devButton =
   "cursor-pointer rounded-md border border-solid border-border bg-white px-2.5 py-1.5 text-left text-[12px] text-[#24332d] hover:bg-secondary";
 
-export default function MapDevHarness({ visible }: MapDevHarnessProps) {
+export default function MapDevHarness({
+  visible,
+  userId,
+  onRequireLogin,
+}: MapDevHarnessProps) {
   const [campus, setCampus] = useCampus();
   const [mapMarkers, setMapMarkers] = useState<MapMarker[]>([]);
   const [lastSend, setLastSend] = useState<LastSend>();
@@ -32,6 +34,9 @@ export default function MapDevHarness({ visible }: MapDevHarnessProps) {
       campus={campus}
       onCampusChange={setCampus}
       mapMarkers={mapMarkers}
+      onMapMarkersChange={setMapMarkers}
+      userId={userId}
+      onRequireLogin={onRequireLogin}
       onSendMessage={(message, location) => setLastSend({ message, location })}
       renderChatPanel={(send) => (
         <div className="grid h-full content-start gap-4 overflow-y-auto p-4 text-[13px] text-muted-foreground">
