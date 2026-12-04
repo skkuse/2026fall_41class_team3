@@ -23,9 +23,18 @@ def register_api(app) -> None:
     from api.auth.routes import bp as auth_bp
     from api.chat import bp as chat_bp
     from api.map_places import bp as map_places_bp
+<<<<<<< HEAD
     from api.conversations import bp as conversations_bp
 
     _configure_session(app)
     register_error_handlers(app)
     for bp in (auth_bp, me_bp, catalog_bp, chat_bp, map_places_bp, conversations_bp):
         app.register_blueprint(bp)
+=======
+    from api.calendar import bp as calendar_bp
+
+    _configure_session(app)
+    register_error_handlers(app)
+    for bp in (auth_bp, me_bp, catalog_bp, chat_bp, map_places_bp, calendar_bp):
+        app.register_blueprint(bp)
+>>>>>>> origin/db/init
