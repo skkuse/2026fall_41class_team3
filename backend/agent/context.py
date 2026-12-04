@@ -42,8 +42,9 @@ class AgentContext:
     def run_tool(self, name: str, tool_input: dict, fn):
         """도구 본문 fn 을 상한과 시간 확인 후 실행한다. 예외 대신 안내 문구를 돌려준다.
 
-        fn 은 content(str) 또는 (content, artifact) 를 반환. artifact 는 장소가 비어도 모은다
-        (결과 없음, 검색 실패도 FE 가 빈 지도로 보여준다).
+        fn 은 content(str) 또는 (content, artifact) 또는 (content, artifact, retrieval) 을 반환.
+        artifact 는 장소가 비어도 모은다 (결과 없음, 검색 실패도 FE 가 빈 지도로 보여준다).
+        retrieval 은 문서 검색 기록 {query, filters, hits, index_id} 이며 호출 기록에 같이 담긴다.
         tool_input 에는 모델이 넘긴 인자만 담는다 (user_id 같은 서버 값 제외).
         """
         if time.monotonic() >= self.deadline:
@@ -55,15 +56,21 @@ class AgentContext:
         start = time.monotonic()
         try:
             out = fn()
-            content, artifact = out if isinstance(out, tuple) else (out, None)
+            if isinstance(out, tuple):
+                content, artifact, *rest = out
+                retrieval = rest[0] if rest else None
+            else:
+                content, artifact, retrieval = out, None, None
             ok = True
         except Exception:
             log.exception("도구 실행 실패: %s", name)
-            content, artifact, ok = NOTICE_TOOL_ERROR, None, False
+            content, artifact, retrieval, ok = NOTICE_TOOL_ERROR, None, None, False
         with self._lock:
             if artifact:
                 self.artifacts.append(artifact)
-            self.trace.append({"tool_name": name, "tool_input": tool_input, "success": ok,
-                               "result_summary": content[:200],
-                               "duration_ms": int((time.monotonic() - start) * 1000)})
+            entry = {"tool_name": name, "tool_input": tool_input, "success": ok,
+                     "result_summary": content[:200], "duration_ms": int((time.monotonic() - start) * 1000)}
+            if retrieval:
+                entry["retrieval"] = retrieval
+            self.trace.append(entry)
         return content

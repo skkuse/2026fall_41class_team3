@@ -40,8 +40,9 @@ def build_model():
 
 def build_tools() -> list:
     from tools.chat_tools import recall_conversation
+    from tools.doc_tools import search_regulations
     from tools.map_tools import list_my_likes, search_by_category, search_by_keyword
-    return [search_by_keyword, search_by_category, list_my_likes, recall_conversation]
+    return [search_by_keyword, search_by_category, list_my_likes, search_regulations, recall_conversation]
 
 
 def _final_text(result) -> str:

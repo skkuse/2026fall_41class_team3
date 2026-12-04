@@ -24,7 +24,7 @@ from agent import history as hist  # noqa: E402
 from api import chat, guards  # noqa: E402
 from api.errors import register_error_handlers  # noqa: E402
 from db import configure, conversations, init_db, make_engine, session_scope  # noqa: E402
-from db.models import ToolCall  # noqa: E402
+from db.models import Retrieval, RetrievalHit, ToolCall  # noqa: E402
 from db.user import create_user  # noqa: E402
 
 ARTIFACT = {"type": "map", "center": {"label": "c", "lat": 1, "lng": 2}, "places": [{"place_id": "1"}]}
@@ -180,3 +180,35 @@ def test_summary_failure_does_not_break_chat(app, users, agent, monkeypatch):
         assert resp.status_code == 200
         cid = resp.get_json()["conversation_id"]
     assert conversations.get_conversation(cid, users[0])["summary"] is None
+
+
+# --- 규정 검색 기록 ------------------------------------------------------------
+def test_regulation_retrieval_saved_on_agent_message(app, users, monkeypatch):
+    def fake(message, context, system_prompt, history=None, trace=None):
+        trace.append({"tool_name": "search_regulations", "tool_input": {"query": "휴학", "doc_type": None},
+                      "success": True, "result_summary": "규정 검색 결과 2건", "duration_ms": 9,
+                      "retrieval": {"query": "휴학", "filters": {"doc_type": ["조문", "별표"]}, "index_id": None,
+                                    "hits": [{"chunk_id": 11, "score": 0.9}, {"chunk_id": 12, "score": 0.7}]}})
+        return "학칙 제25조입니다.", []
+    monkeypatch.setattr(chat, "run_agent", fake)
+    cid = post(client_for(app, users[0]), message="휴학 언제까지야?").get_json()["conversation_id"]
+    agent_msg = [m for m in conversations.list_messages(cid, users[0]) if m["role"] == "agent"][0]
+    with session_scope() as s:
+        r = s.scalars(select(Retrieval)).one()
+        assert (r.message_id, r.query, r.hit_count) == (agent_msg["id"], "휴학", 2)
+        hits = s.scalars(select(RetrievalHit).where(RetrievalHit.retrieval_id == r.retrieval_id)
+                         .order_by(RetrievalHit.rank)).all()
+        assert [(h.rank, h.chunk_id) for h in hits] == [(1, 11), (2, 12)]
+        assert s.scalars(select(ToolCall)).one().tool_name == "search_regulations"
+
+
+def test_zero_hit_retrieval_is_recorded(app, users, monkeypatch):
+    def fake(message, context, system_prompt, history=None, trace=None):
+        trace.append({"tool_name": "search_regulations", "tool_input": {"query": "없음"}, "success": True,
+                      "result_summary": "관련 규정을 찾지 못함", "duration_ms": 3,
+                      "retrieval": {"query": "없음", "filters": {}, "index_id": None, "hits": []}})
+        return "확인되지 않습니다.", []
+    monkeypatch.setattr(chat, "run_agent", fake)
+    assert post(client_for(app, users[0]), message="질문").status_code == 200
+    with session_scope() as s:
+        assert s.scalars(select(Retrieval)).one().hit_count == 0

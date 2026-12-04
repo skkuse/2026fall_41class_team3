@@ -25,7 +25,7 @@ from pydantic import Field  # noqa: E402
 from agent import runner  # noqa: E402
 from agent.context import NOTICE_TIMEOUT, NOTICE_TOOL_ERROR, NOTICE_TOOL_LIMIT  # noqa: E402
 from agent.limits import RateGate  # noqa: E402
-from tools import chat_tools, map_tools, places  # noqa: E402
+from tools import chat_tools, doc_tools, map_tools, places, regulation_search  # noqa: E402
 
 ARTIFACT = {"type": "map", "center": {"label": "c", "lat": 37.29, "lng": 126.97},
             "places": [{"place_id": "1", "name": "장소1"}]}
@@ -78,6 +78,7 @@ def test_tool_schemas_hide_server_values():
     assert set(map_tools.search_by_category.args) == {"category_code"}
     assert set(map_tools.list_my_likes.args) == {"all_campuses"}
     assert set(chat_tools.recall_conversation.args) == {"query", "last_n"}
+    assert set(doc_tools.search_regulations.args) == {"query", "doc_type"}
     assert "CE7" in map_tools.search_by_category.description
 
 
@@ -107,6 +108,38 @@ def test_empty_result_after_found_does_not_erase(monkeypatch):
     _, artifacts, _, _ = run(monkeypatch, [
         ai("", ("search_by_keyword", {"query": "김밥"})), ai("", ("search_by_keyword", {"query": "없는가게"})), ai("끝")])
     assert artifacts == [ARTIFACT]
+
+
+@pytest.fixture
+def regs(monkeypatch):
+    """규정 검색 가짜: 받은 인자를 calls 에 쌓고 검색 기록도 돌려준다"""
+    calls = []
+
+    def fake(query, doc_type, context):
+        calls.append((query, doc_type, dict(context)))
+        return "규정 검색 결과 1건: 학칙 제25조(휴학)", {"query": query, "filters": {"doc_type": ["조문", "별표"]},
+                                                  "index_id": None, "hits": [{"chunk_id": 1, "score": 0.8}]}
+    monkeypatch.setattr(regulation_search, "search_regulations", fake)
+    return calls
+
+
+def test_regulation_search_uses_server_department(monkeypatch, regs):
+    reply, artifacts, trace, model = run(monkeypatch, [
+        ai("", ("search_regulations", {"query": "휴학 신청 기간"})), ai("학칙 제25조에 따릅니다.")],
+        context={"department_id": 12}, message="휴학 언제까지야?")
+    assert reply == "학칙 제25조에 따릅니다." and artifacts == []
+    assert regs == [("휴학 신청 기간", None, {"department_id": 12})]
+    assert trace[0]["tool_name"] == "search_regulations" and trace[0]["tool_input"] == {"query": "휴학 신청 기간", "doc_type": None}
+    assert trace[0]["retrieval"]["hits"] == [{"chunk_id": 1, "score": 0.8}]
+    assert "department_id" not in str(model.seen)                             # 모델은 학과 값을 받지 않는다
+
+
+def test_regulation_and_place_search_in_one_request(monkeypatch, regs, search):
+    reply, artifacts, trace, _ = run(monkeypatch, [
+        ai("", ("search_regulations", {"query": "휴학", "doc_type": "조문"}), ("search_by_keyword", {"query": "김밥"})),
+        ai("정리")])
+    assert reply == "정리" and artifacts == [ARTIFACT] and len(trace) == 2
+    assert [t["tool_name"] for t in trace if "retrieval" in t] == ["search_regulations"]
 
 
 def test_two_searches_keep_order(monkeypatch, search):

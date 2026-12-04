@@ -60,6 +60,20 @@ def test_artifacts_keep_call_order():
     assert [a["n"] for a in ctx.final_artifacts()] == [1, 2]
 
 
+def test_retrieval_is_attached_to_trace_entry():
+    ctx = AgentContext()
+    record = {"query": "휴학", "filters": {}, "index_id": None, "hits": [{"chunk_id": 1, "score": 0.5}]}
+    assert ctx.run_tool("search_regulations", {"query": "휴학"}, lambda: ("본문", None, record)) == "본문"
+    assert ctx.trace[0]["retrieval"] == record and ctx.final_artifacts() == []
+
+
+def test_trace_entry_without_retrieval_has_no_key():
+    ctx = AgentContext()
+    ctx.run_tool("t", {}, lambda: ("a", MAP))
+    ctx.run_tool("t", {}, lambda: ("b", None, None))
+    assert all("retrieval" not in e for e in ctx.trace)
+
+
 def test_tool_exception_becomes_notice():
     ctx = AgentContext()
 

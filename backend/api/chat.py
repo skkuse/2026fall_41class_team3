@@ -65,13 +65,19 @@ def _open_conversation(conversation_id: str | None, user_id: int | None) -> dict
 
 
 def _save_trace(message_id: int, trace: list) -> None:
-    """도구 호출 기록 저장. 실패해도 응답은 그대로 보낸다"""
+    """도구 호출과 문서 검색 기록 저장. 실패해도 응답은 그대로 보낸다"""
     for entry in trace:
         try:
             conversations.log_tool_call(message_id, entry["tool_name"], entry["tool_input"], entry["success"],
                                         entry["result_summary"], entry["duration_ms"])
         except Exception:
             log.exception("tool_call 기록 실패")
+        r = entry.get("retrieval")
+        if r:
+            try:
+                conversations.log_retrieval(message_id, r["query"], r["filters"], r["hits"], r.get("index_id"))
+            except Exception:
+                log.exception("retrieval 기록 실패")
 
 
 @bp.post("/chat")
