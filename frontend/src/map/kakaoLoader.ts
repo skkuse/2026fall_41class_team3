@@ -38,9 +38,10 @@ export function loadKakaoMaps(): Promise<typeof kakao.maps> {
 
     script.src = `${sdkUrl}?appkey=${encodeURIComponent(key)}&autoload=false`;
     script.async = true;
+    // 키가 틀리거나 허용 도메인이 등록되지 않았으면 카카오가 401로 거부해서 여기로 온다.
     script.onerror = () =>
       fail(
-        "카카오 지도 스크립트를 내려받지 못했습니다. 인터넷 연결을 확인해 주세요.",
+        `카카오 지도 스크립트를 불러오지 못했습니다. 카카오 JS 키와 허용 도메인(${window.location.origin}) 등록을 확인해 주세요. 인터넷 연결이나 광고 차단 확장 프로그램이 원인일 수도 있습니다.`,
       );
     script.onload = () => {
       const maps = window.kakao?.maps;
