@@ -219,7 +219,7 @@ export function EventDetail({
     }
   }
 
-  const image = webUrl(event.imageUrl);
+  const image = webUrl(event.imageUrl, window.location.origin);
   const source = webUrl(event.sourceUrl);
   return (
     <AppModal
