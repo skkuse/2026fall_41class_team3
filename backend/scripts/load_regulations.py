@@ -4,15 +4,17 @@
       지금은 성균관대학교 학칙, 학칙시행세칙 두 개. 별표는 본문 페이지에 없고 PDF 첨부라 넣지 않았다.
 
 사용 (backend/에서):
-    python -m scripts.load_regulations             # seed JSON을 DB에 적재 + 청킹
-    python -m scripts.load_regulations --index     # 적재 뒤 벡터 색인까지 (OPENAI_API_KEY 필요)
+    python -m scripts.load_regulations             # seed JSON을 DB에 적재 + 청킹 (+ 벡터 색인, 아래)
     python -m scripts.load_regulations --fetch     # 사이트에서 다시 받아 seed JSON을 갱신하고 적재
 
 - 같은 규정에 같은 시행일 버전이 이미 있으면 건너뛴다 (여러 번 돌려도 됨).
+- 벡터 색인은 OPENAI_API_KEY(환경변수 또는 .env)가 있으면 자동으로 만들고, 없으면 건너뛴다.
+  새 규정이 없고 색인이 이미 있으면 다시 만들지 않는다.
 - 사이트에 새 개정이 올라오면 --fetch로 받으면 새 버전으로 들어가고 이전 버전은 effective_to가 닫힌다.
 """
 import argparse
 import json
+import os
 import re
 from pathlib import Path
 
@@ -110,7 +112,6 @@ def load(samples: list[dict]) -> dict:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--fetch", action="store_true", help="규정집 사이트에서 다시 받아 seed JSON 갱신")
-    p.add_argument("--index", action="store_true", help="적재 뒤 벡터 색인 다시 만들기 (OPENAI_API_KEY 필요)")
     args = p.parse_args()
     try:
         from dotenv import load_dotenv
@@ -126,10 +127,22 @@ def main() -> None:
         samples = json.loads(SEED.read_text(encoding="utf-8"))
 
     init_db(get_engine())
-    print(load(samples))
-    if args.index:
-        from db import vector_index
-        print(vector_index.build_index())
+    result = load(samples)
+    print(result)
+    print(maybe_build_index(result["added"]))
+
+
+def maybe_build_index(added: list[str]) -> str:
+    """OPENAI_API_KEY가 있으면 벡터 색인을 만든다. 없으면 키워드 검색으로 대신하니 건너뛴다.
+
+    새로 넣은 규정이 없고 활성 색인도 이미 있으면 임베딩 비용을 아끼려고 다시 만들지 않는다.
+    """
+    if not os.environ.get("OPENAI_API_KEY"):
+        return "색인: OPENAI_API_KEY 없음, 건너뜀 (규정 검색은 키워드 검색으로 동작)"
+    if not added and search.get_active_index():
+        return "색인: 새 규정 없음, 기존 색인 유지"
+    from db import vector_index
+    return f"색인: {vector_index.build_index()}"
 
 
 if __name__ == "__main__":

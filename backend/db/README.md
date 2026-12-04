@@ -27,7 +27,7 @@ cd backend && python -m db.seed_data   # 단과대학·학과·게시판·관심
 ```bash
 cd backend
 python -m scripts.load_regulations            # 규정 샘플(학칙, 학칙시행세칙) 적재 + 청킹. 다시 돌려도 중복 없음
-python -m scripts.load_regulations --index    # 위 + 벡터 색인 재구축 (OPENAI_API_KEY 필요)
+                                              # OPENAI_API_KEY가 있으면 벡터 색인도 자동으로 만든다(없으면 건너뜀)
 python -m scripts.load_notices                # 학교·통합·학부대학 공지(게시판 1, 2, 3) 최근 10개씩 크롤링해 notice에 적재
 python -m scripts.load_notices --boards 1 25 --limit 20   # 게시판 지정 (id는 seed/prototype_reference.json)
 python -m scripts.load_notices --all --limit 5            # 활성 게시판 전부

@@ -135,3 +135,15 @@ def test_crawl_board_failure_is_recorded(db, monkeypatch):
     board = notices.list_active_boards()[0]
     c = ln.crawl_board(board, 5, "c1", None)
     assert "지원하지 않는 게시판 형식" in c["error"]
+
+
+def test_index_built_only_with_api_key(db, monkeypatch):
+    from db import vector_index
+    calls = []
+    monkeypatch.setattr(vector_index, "build_index", lambda: calls.append(1) or {"index_id": 1})
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    assert "건너뜀" in lr.maybe_build_index(["학칙"]) and calls == []
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    assert "index_id" in lr.maybe_build_index(["학칙"]) and calls == [1]
+    monkeypatch.setattr(search, "get_active_index", lambda: {"index_id": 1})
+    assert "기존 색인 유지" in lr.maybe_build_index([]) and calls == [1]       # 새 규정 없으면 다시 안 만듦
