@@ -22,6 +22,23 @@ cd backend && python -m db.seed_data   # 단과대학·학과·게시판·관심
 - 소속 ID 목록은 `seed/department_ids.md`. 전공은 학과로 따로 있고(73~78), 전공으로 나뉘는 학부(글로벌융합학부 51, 응용AI융합학부 70)는 `is_selectable = 0`이라 선택 목록에서만 빠진다 (행은 유지).
 - `seed_data`는 같은 id끼리 맞춘다(추가·갱신만, 삭제 없음). seed가 바뀌면 다시 돌리면 된다. 단 테이블 열이 바뀐 경우(예: 11-22 `department.is_selectable`)는 개발용 DB 파일을 지우고 새로 만든다.
 - 참조 데이터는 `seed/prototype_reference.json`이다. 이서영 님 `공지사항 주소.xlsx`(11/17)에서 만든 **프로토타입**이라 캠퍼스는 추정값이고 `parser_type`은 `TBD`다. 크롤링해 본 뒤 공지·알림 파트와 확정한다. 학과 id는 이 파일이 정하고 FE 드롭다운도 같은 id를 쓴다.
+### 데모용 데이터 적재 (`backend/scripts/`, 12-05)
+
+```bash
+cd backend
+python -m scripts.load_regulations            # 규정 샘플(학칙, 학칙시행세칙) 적재 + 청킹. 다시 돌려도 중복 없음
+python -m scripts.load_regulations --index    # 위 + 벡터 색인 재구축 (OPENAI_API_KEY 필요)
+python -m scripts.load_notices                # 학교·통합·학부대학 공지(게시판 1, 2, 3) 최근 10개씩 크롤링해 notice에 적재
+python -m scripts.load_notices --boards 1 25 --limit 20   # 게시판 지정 (id는 seed/prototype_reference.json)
+python -m scripts.load_notices --all --limit 5            # 활성 게시판 전부
+```
+
+- 규정: 학교 규정집 사이트의 현행 본문을 `seed/regulations_sample.json`에 받아 두었다(학칙 조문 105·부칙 149, 시행세칙 조문 92·부칙 32, 2026-08-31 시행). 기본은 이 JSON을 읽으므로 네트워크가 필요 없다. 사이트를 다시 받으려면 `--fetch`. **별표는 PDF 첨부라 아직 없다.** 같은 규정·같은 시행일이 이미 있으면 건너뛴다.
+- 공지: 임시 크롤러다(크롤링 파트가 생기면 대체). 학교 공용 CMS 형식 두 가지(목록 링크가 `articleNo`인 형식, `viewBoardId·itemId`인 형식)를 읽는다. 활성 게시판 88개 중 77개가 되고, 나머지 11개(그누보드 등 다른 형식, 404·403)는 실패로 기록하고 넘어간다. 실행 기록은 `crawl_run`, 커서는 `board.last_article_no`.
+  - 같은 게시판·같은 글 번호는 내용이 같으면 건너뛰고 바뀌었으면 갱신(청크도 다시). 다른 게시판에 같은 공지(말머리+제목, 14일 안, 같은 본문)가 있으면 한 공지에 게시 위치와 노출 태그만 더한다.
+  - 캘린더 쪽: `notices.list_visible_notices(dept_id)`·`get_notice(id)`로 공지를 읽고, 처리 결과는 `schedules.record_processing_result(board_id, str(article_no), ...)`. 공지가 실린 게시판·글 번호는 `get_notice(id)["postings"]`(`board_id`, `article_no`, `url`)에 있다.
+  - 이미지로만 된 공지는 본문이 비어 제목이 본문으로 들어간다(약 1할).
+
 - 로그인 파트 코드(`backend/api`)는 `backend/`를 기준으로 `db.user`처럼 import한다. DB 모듈도 같은 기준이다: 서버·batch는 `backend/`에서 실행하고, test는 `tests/conftest.py`가 `backend/`를 경로에 넣는다(12-01, 빈 `backend/__init__.py` 삭제 — 있으면 `flask --app app`이 `backend.app`으로 읽어 `from api import`가 깨짐).
 
 - 테이블 정의의 기준은 `schema.sql`이다. 열을 바꾸면 `schema.sql`과 `models.py`를 같이 고치고 `pytest backend/tests`로 둘이 맞는지 확인한다.
