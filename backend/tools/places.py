@@ -16,6 +16,9 @@ _DIGITS = re.compile(r"[0-9]{1,20}")
 
 NOTICE_SEARCH_FAILED = "현재 장소 검색 서비스 사용불가. 사용자에게 잠시 후 다시 시도 안내 해야함."
 NOTICE_UNKNOWN_CAMPUS = "알 수 없는 캠퍼스. 캠퍼스 지정 없이 재검색 해야함."
+NOTICE_OUT_OF_AREA = ("선택한 위치가 {campus} 서비스 영역(반경 {radius}m) 밖이라 검색하지 않음. "
+                      "사용자에게 서비스 영역 밖이라 장소 검색을 할 수 없다고 안내하고, 지도 중심을 {campus} 근처로 "
+                      "옮긴 뒤 다시 물어보도록 해야함. 같은 검색을 반복하지 않음.")
 NOTICE_EMPTY_QUERY = "검색어가 비어있음. 검색할 장소 이름이나 종류를 정해서 재검색 해야함."
 NOTICE_LOGIN_REQUIRED = "로그인하지 않은 사용자는 저장한 장소 확인 불가. 이메일 인증 후 이용하도록 안내 해야함."
 NOTICE_LIKES_FAILED = "현재 저장 장소 목록 불러올 수 없음. 사용자에게 잠시 후 다시 시도 안내 해야함."
@@ -136,7 +139,7 @@ def search_places(mode: str, query_or_code: str, context: dict | None) -> tuple[
 
     mode: "keyword"(query_or_code는 검색어) 또는 "category"(카테고리 그룹 코드)
     context: {user_id, campus, location}. 없는 값은 None으로 처리
-    검색이 안 될 때는 예외 대신 안내 문구와 장소 없는 artifact 반환
+    검색이 안 될 때(서비스 영역 밖 위치 포함)는 예외 대신 안내 문구와 장소 없는 artifact 반환
     """
     if mode not in MODES:
         raise ValueError(f"mode는 {MODES} 중 하나")
@@ -145,6 +148,9 @@ def search_places(mode: str, query_or_code: str, context: dict | None) -> tuple[
         search_location = campuses.resolve_search_location(context.get("location"), context.get("campus"))
     except campuses.UnknownCampusError:
         return NOTICE_UNKNOWN_CAMPUS, _to_artifact([], campuses.resolve_search_location())
+    except campuses.OutsideServiceAreaError as e:
+        notice = NOTICE_OUT_OF_AREA.format(campus=e.campus_name, radius=int(e.radius_m))
+        return notice, _to_artifact([], e.center)
 
     if mode == "keyword":
         query_or_code = query_or_code.strip() if isinstance(query_or_code, str) else ""

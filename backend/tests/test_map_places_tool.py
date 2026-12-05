@@ -240,12 +240,27 @@ def test_search_uses_location_inside_service_area(fake):
     assert artifact["center"] == {"label": "현재 지도 중심", **inside}
 
 
-def test_search_falls_back_to_campus_center_when_location_is_outside_or_bad(fake):
-    for bad in (north_of(NATURAL_CENTER, 1500), "37.29,126.97", {"lat": 1}):
-        fake.kakao_calls.clear()
-        _, artifact = places.search_places("keyword", "카페", {"campus": NATURAL, "location": bad})
-        assert artifact["center"]["label"] == "자연과학캠퍼스 기준"
-        assert fake.kakao_calls[0][0]["lat"] == NATURAL_CENTER[0]
+def test_search_outside_service_area_returns_notice_and_keeps_user_location(fake):
+    outside = north_of(NATURAL_CENTER, 1500)
+    content, artifact = places.search_places("keyword", "카페", {"campus": NATURAL, "location": outside})
+    assert "서비스 영역" in content and "자연과학캠퍼스" in content and "1000m" in content
+    assert fake.kakao_calls == [] and fake.like_calls == []          # 검색하지 않는다
+    assert artifact["places"] == []
+    assert artifact["center"] == {"label": "현재 지도 중심", "lat": outside["lat"], "lng": outside["lng"]}
+    json.dumps(artifact)
+
+
+def test_search_outside_service_area_applies_to_category_too(fake):
+    outside = north_of(NATURAL_CENTER, 1500)
+    content, artifact = places.search_places("category", "CE7", {"campus": NATURAL, "location": outside})
+    assert "서비스 영역" in content and fake.kakao_calls == [] and artifact["places"] == []
+
+
+def test_search_bad_location_returns_notice_with_campus_center(fake):
+    for bad in ("37.29,126.97", {"lat": 1}, {"lat": 95, "lng": 126.97}):
+        content, artifact = places.search_places("keyword", "카페", {"campus": NATURAL, "location": bad})
+        assert "서비스 영역" in content and fake.kakao_calls == []
+        assert artifact["center"]["label"] == "자연과학캠퍼스 기준" and artifact["center"]["lat"] == NATURAL_CENTER[0]
 
 
 def test_search_uses_campus_center_for_humanities(fake):
