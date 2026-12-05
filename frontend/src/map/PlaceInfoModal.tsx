@@ -1,7 +1,8 @@
 import { ExternalLink, Heart, MapPin, Phone, X } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../components/ui/button";
+import { cn } from "../lib/utils";
 import { formatDistance, hasText, isKakaoPlaceUrl } from "./format";
 import type { MapMarker } from "./types";
 import type { MyLikes } from "./useMyLikes";
@@ -16,6 +17,32 @@ type PlaceInfoModalProps = {
 };
 
 const MEMO_MAX = 30;
+/** 말풍선을 마커 위에 띄울 때 마커 그림만큼 비우는 높이(px). 아래 wrapper의 pb와 같다. */
+const ABOVE_GAP = 46;
+
+type Point = { x: number; y: number };
+
+/**
+ * 말풍선을 마커 위에 띄우면 거리 기준점(점과 그 아래 "기준점" 글자)을 덮는지.
+ * 덮으면 말풍선을 마커 아래에 띄운다 (사용자 결정 12-05). 좌표는 지도 영역 안의 px.
+ */
+function coversSearchCenter(
+  marker: Point,
+  center: Point,
+  width: number,
+  height: number,
+) {
+  const left = marker.x - width / 2;
+  const right = marker.x + width / 2;
+  const top = marker.y - ABOVE_GAP - height;
+  const bottom = marker.y - ABOVE_GAP + 8; // 꼬리
+  return (
+    center.x - 24 < right &&
+    center.x + 24 > left &&
+    center.y - 8 < bottom &&
+    center.y + 28 > top
+  );
+}
 
 /**
  * 장소 정보. 화면을 막는 모달이 아니라 마커 위 말풍선이다 (FR-MAP-06, 디자인 4.4.3).
@@ -29,7 +56,10 @@ export default function PlaceInfoModal({
   onClose,
 }: PlaceInfoModalProps) {
   const [container] = useState(() => document.createElement("div"));
+  const cardRef = useRef<HTMLElement>(null);
+  const [placement, setPlacement] = useState<"above" | "below">("above");
   const { lat, lng, place_id: placeId } = place;
+  const { lat: centerLat, lng: centerLng } = place.search_center;
   const memo = myLikes.memoOf(placeId);
   const pending = like.isPending(placeId);
   const feedback = like.feedbackOf(placeId);
@@ -49,13 +79,42 @@ export default function PlaceInfoModal({
     const overlay = new kakao.maps.CustomOverlay({
       content: container,
       position: new kakao.maps.LatLng(lat, lng),
-      yAnchor: 1,
+      yAnchor: placement === "above" ? 1 : 0,
       zIndex: 10,
       clickable: true,
     });
     overlay.setMap(map);
     return () => overlay.setMap(null);
-  }, [map, container, lat, lng]);
+  }, [map, container, lat, lng, placement]);
+
+  // 말풍선이 기준점을 가리지 않게 위·아래를 고른다. 말풍선 크기가 바뀌거나(메모 불러옴, 안내 문구)
+  // 확대 수준이 바뀌면 다시 계산한다. 지도를 끌어 옮기는 것은 둘의 상대 위치를 바꾸지 않는다.
+  useEffect(() => {
+    const card = cardRef.current;
+    if (!card) return;
+    const update = () => {
+      if (card.offsetHeight === 0) return; // 아직 지도에 붙지 않음
+      const projection = map.getProjection();
+      const marker = projection.containerPointFromCoords(
+        new kakao.maps.LatLng(lat, lng),
+      );
+      const center = projection.containerPointFromCoords(
+        new kakao.maps.LatLng(centerLat, centerLng),
+      );
+      setPlacement(
+        coversSearchCenter(marker, center, card.offsetWidth, card.offsetHeight)
+          ? "below"
+          : "above",
+      );
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(card);
+    kakao.maps.event.addListener(map, "zoom_changed", update);
+    return () => {
+      observer.disconnect();
+      kakao.maps.event.removeListener(map, "zoom_changed", update);
+    };
+  }, [map, lat, lng, centerLat, centerLng]);
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -68,9 +127,16 @@ export default function PlaceInfoModal({
   const distance = formatDistance(place.distance_m);
 
   return createPortal(
-    // 아래 여백은 마커 그림 위로 말풍선을 띄우는 자리다.
-    <div className="pointer-events-none pb-[46px]">
+    // 위에 띄울 때 아래 여백은 마커 그림 자리다 (ABOVE_GAP). 아래에 띄울 때는 마커 끝에서 조금만 띄운다.
+    <div
+      className={
+        placement === "above"
+          ? "pointer-events-none pb-[46px]"
+          : "pointer-events-none pt-2"
+      }
+    >
       <article
+        ref={cardRef}
         // 카카오 오버레이 칸의 white-space를 물려받지 않게 줄 바꿈을 다시 켠다 (긴 안내 문구가 카드 밖으로 나가던 문제).
         className="pointer-events-auto relative w-[min(280px,calc(100vw-2rem))] cursor-default rounded-xl bg-white p-3.5 text-left text-[13px] wrap-break-word break-keep whitespace-normal text-[#24332d] shadow-[0_6px_24px_rgba(22,56,44,0.22)]"
         role="dialog"
@@ -114,7 +180,7 @@ export default function PlaceInfoModal({
           {distance && (
             <div className="flex gap-1.5">
               <dt className="shrink-0 text-muted-foreground">거리</dt>
-              <dd className="m-0">기준 위치에서 {distance}</dd>
+              <dd className="m-0">기준점으로부터 {distance}</dd>
             </div>
           )}
           {hasText(place.phone) && (
@@ -165,7 +231,10 @@ export default function PlaceInfoModal({
         )}
 
         <span
-          className="absolute -bottom-1.5 left-1/2 size-3 -translate-x-1/2 rotate-45 bg-white"
+          className={cn(
+            "absolute left-1/2 size-3 -translate-x-1/2 rotate-45 bg-white",
+            placement === "above" ? "-bottom-1.5" : "-top-1.5",
+          )}
           aria-hidden="true"
         />
       </article>

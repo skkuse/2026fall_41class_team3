@@ -77,6 +77,7 @@ export function toMapArtifact(value: unknown): MapArtifact | null {
  * - map artifact가 모두 비었으면 []: 마커 모두 지움 (FR-MAP-07)
  * - 그 밖에는 오는 순서대로 place_id로 병합해 교체. 같은 id는 처음 자리에 뒤의 값을 쓴다.
  *   응답과 응답 사이에는 교체한다 (계획 가정 A5). 누적하려면 merged를 prev로 채우고 시작하면 된다.
+ * - 장소마다 그 artifact의 center를 search_center로 붙인다 (거리 기준점 표시용).
  * @param campus 그 요청에 쓴 캠퍼스. 좋아요 PUT에 쓰려고 장소마다 붙인다.
  */
 export function applyMapArtifacts(
@@ -93,7 +94,11 @@ export function applyMapArtifacts(
   const merged = new Map<string, MapMarker>();
   for (const artifact of maps)
     for (const place of artifact.places)
-      merged.set(place.place_id, { ...place, campus });
+      merged.set(place.place_id, {
+        ...place,
+        campus,
+        search_center: artifact.center,
+      });
   return [...merged.values()];
 }
 

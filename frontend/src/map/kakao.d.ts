@@ -36,6 +36,32 @@ declare global {
       ): void;
       setLevel(level: number): void;
       getLevel(): number;
+      getProjection(): MapProjection;
+    }
+
+    /** 지도 좌표 ↔ 지도 영역 안의 화면 좌표(px) 변환 */
+    class MapProjection {
+      containerPointFromCoords(latlng: LatLng): Point;
+    }
+
+    class Point {
+      x: number;
+      y: number;
+    }
+
+    type PolylineOptions = {
+      map?: Map;
+      path: LatLng[];
+      strokeWeight?: number;
+      strokeColor?: string;
+      strokeOpacity?: number;
+      strokeStyle?: string;
+      zIndex?: number;
+    };
+
+    class Polyline {
+      constructor(options: PolylineOptions);
+      setMap(map: Map | null): void;
     }
 
     type CircleOptions = {

@@ -9,11 +9,18 @@ export function hasText(value: string | null | undefined): value is string {
   return typeof value === "string" && value.trim() !== "";
 }
 
-/** "음식점 > 카페 > 커피전문점" → "커피전문점" (목록에서 짧게 보일 때) */
+/**
+ * 목록용 짧은 분류: 두 번째 단계. "음식점 > 카페 > 커피전문점 > 커피빈" → "카페".
+ * 카카오 분류는 깊이가 2~5단계로 제각각이고 맨 끝이 브랜드 이름일 수 있어(공식 분류표는 공개되지 않음)
+ * 기준이 일정한 두 번째 단계를 쓴다. 전체 경로는 장소 말풍선에 보인다 (사용자 결정 12-05).
+ */
 export function shortCategory(category: string | null): string | null {
   if (!hasText(category)) return null;
-  const parts = category.split(">").map((part) => part.trim());
-  return parts[parts.length - 1] || category;
+  const parts = category
+    .split(">")
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+  return parts[1] ?? parts[0] ?? null;
 }
 
 /** 카카오 장소 페이지 주소만 링크로 연다. */

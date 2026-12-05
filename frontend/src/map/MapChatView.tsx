@@ -113,6 +113,9 @@ export default function MapChatView({
           >
             <Heart aria-hidden="true" />내 좋아요
           </Button>
+          <p className="m-0 text-[12px] text-muted-foreground">
+            지도 가운데(+)가 원 안에 있을 때 그 근처에서 찾아요.
+          </p>
           {!chatOpen && (
             <Button
               type="button"

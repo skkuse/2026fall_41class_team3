@@ -1,11 +1,11 @@
 import { useEffect } from "react";
-import type { MapMarker } from "./types";
+import type { LatLng, MapMarker } from "./types";
 
 type PlaceMarkerProps = {
   map: kakao.maps.Map;
   place: MapMarker;
   selected: boolean;
-  onSelect: (placeId: string) => void;
+  onSelect: (placeId: string, position: LatLng) => void;
 };
 
 /** 카카오 지도 위 마커 하나. 화면(DOM)에는 아무것도 그리지 않는다. */
@@ -25,7 +25,7 @@ export default function PlaceMarker({
       clickable: true,
       zIndex: selected ? 2 : 1,
     });
-    const handleClick = () => onSelect(placeId);
+    const handleClick = () => onSelect(placeId, { lat, lng });
     kakao.maps.event.addListener(marker, "click", handleClick);
     return () => {
       kakao.maps.event.removeListener(marker, "click", handleClick);

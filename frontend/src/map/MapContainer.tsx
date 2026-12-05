@@ -9,11 +9,13 @@ import {
 } from "react";
 import { Button } from "../components/ui/button";
 import { getCampus } from "./campus";
+import DistanceLine from "./DistanceLine";
 import { loadKakaoMaps } from "./kakaoLoader";
 import PlaceInfoModal from "./PlaceInfoModal";
 import PlaceList from "./PlaceList";
 import PlaceMarker from "./PlaceMarker";
-import type { CampusId, LatLng, MapMarker } from "./types";
+import SearchCenterMarker from "./SearchCenterMarker";
+import type { CampusId, LatLng, MapMarker, SearchCenter } from "./types";
 import type { MyLikes } from "./useMyLikes";
 import type { PlaceLikes } from "./usePlaceLike";
 
@@ -77,21 +79,36 @@ export default function MapContainer({
     [markers, campus],
   );
   const hiddenCount = markers.length - visibleMarkers.length;
+  // 지금 보이는 결과의 거리 기준점. 한 응답이면 보통 하나다 (같은 좌표는 하나로).
+  const searchCenters = useMemo(() => {
+    const unique = new Map<string, SearchCenter>();
+    for (const { search_center: center } of visibleMarkers)
+      unique.set(`${center.lat},${center.lng}`, center);
+    return [...unique.values()];
+  }, [visibleMarkers]);
   const selectedPlace =
     visibleMarkers.find((marker) => marker.place_id === selectedId) ?? null;
 
   const closeInfo = useCallback(() => setSelectedId(null), []);
 
-  // 목록에서 고르면 그 장소로 지도를 옮기고 말풍선을 연다.
+  // 마커나 목록에서 고르면 그 장소로 지도를 옮기고 말풍선을 연다.
+  // 화면 가장자리의 마커를 눌러도 말풍선이 잘리지 않게 한다 (사용자 확인 12-05).
+  // 좌표를 받아서 쓰므로 markers가 바뀌어도 함수가 그대로라 마커를 다시 만들지 않는다.
+  const selectPlace = useCallback(
+    (placeId: string, position: LatLng) => {
+      setSelectedId(placeId);
+      map?.panTo(new kakao.maps.LatLng(position.lat, position.lng));
+    },
+    [map],
+  );
   const selectFromList = useCallback(
     (placeId: string) => {
-      setSelectedId(placeId);
       const place = visibleMarkers.find(
         (marker) => marker.place_id === placeId,
       );
-      if (map && place) map.panTo(new kakao.maps.LatLng(place.lat, place.lng));
+      if (place) selectPlace(placeId, place);
     },
-    [map, visibleMarkers],
+    [visibleMarkers, selectPlace],
   );
 
   // 새 결과가 와도 지도를 자동으로 옮기지 않는다 (가정 A7). 대신 이 버튼으로 모두 보이게 한다.
@@ -104,6 +121,9 @@ export default function MapContainer({
     const bounds = new kakao.maps.LatLngBounds();
     for (const marker of visibleMarkers)
       bounds.extend(new kakao.maps.LatLng(marker.lat, marker.lng));
+    // 거리를 어디서 쟀는지 함께 보이게 기준점도 넣는다.
+    for (const center of searchCenters)
+      bounds.extend(new kakao.maps.LatLng(center.lat, center.lng));
     const width = container.clientWidth;
     const narrow = width <= 600;
     const top = narrow ? 80 : 100;
@@ -111,7 +131,7 @@ export default function MapContainer({
     const bottom = narrow ? Math.round(container.clientHeight * 0.4) + 30 : 50;
     const left = narrow ? 40 : 340;
     map.setBounds(bounds, top, right, bottom, left);
-  }, [map, visibleMarkers, chatOpen]);
+  }, [map, visibleMarkers, searchCenters, chatOpen]);
 
   // 지도를 만들기 전에 캠퍼스가 바뀌면 그 값을 기억했다가 생성할 때 쓴다.
   useEffect(() => {
@@ -218,15 +238,45 @@ export default function MapContainer({
       {/* isolate: 카카오 내부 z-index가 목록·말풍선 바깥 요소 위로 올라오지 않게 한다. */}
       <div ref={containerRef} className="isolate size-full" />
       {map &&
+        searchCenters.map((center) => (
+          <SearchCenterMarker
+            key={`${center.lat},${center.lng}`}
+            map={map}
+            center={center}
+          />
+        ))}
+      {map &&
         visibleMarkers.map((marker) => (
           <PlaceMarker
             key={marker.place_id}
             map={map}
             place={marker}
             selected={marker.place_id === selectedId}
-            onSelect={setSelectedId}
+            onSelect={selectPlace}
           />
         ))}
+      {/* 검색 기준이 되는 지도 가운데 (FR-MAP-02). 원 안팎 판정은 서버가 하므로 표시만 한다.
+          말풍선이 열려 있으면 그 장소가 가운데로 오므로 마커를 가리지 않게 숨긴다. */}
+      {map && !selectedPlace && (
+        // 선 하나(불투명)로 그려 가로·세로가 겹치는 곳이 진해지지 않게 한다. 흰 테두리는 어두운 지도에서도 보이게.
+        <svg
+          className="pointer-events-none absolute top-1/2 left-1/2 -translate-1/2"
+          width="14"
+          height="14"
+          viewBox="0 0 14 14"
+          aria-hidden="true"
+        >
+          <path d="M7 0V14M0 7H14" stroke="#ffffff" strokeWidth="3.5" />
+          <path d="M7 0V14M0 7H14" stroke="#24332d" strokeWidth="1.5" />
+        </svg>
+      )}
+      {map && selectedPlace && (
+        <DistanceLine
+          map={map}
+          from={selectedPlace.search_center}
+          to={selectedPlace}
+        />
+      )}
       {map && selectedPlace && (
         <PlaceInfoModal
           key={selectedPlace.place_id}
