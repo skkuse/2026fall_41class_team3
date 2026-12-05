@@ -128,30 +128,42 @@ def test_resolve_keeps_location_inside_service_area():
     assert campuses.resolve_search_location(location=inside)["label"] == "현재 지도 중심"
 
 
-def test_resolve_falls_back_when_location_is_outside():
+def test_resolve_raises_when_location_is_outside():
     outside = north_of(NATURAL_CENTER, 1500)
-    loc = campuses.resolve_search_location(location=outside, campus=NATURAL)
-    assert loc == {"lat": NATURAL_CENTER[0], "lng": NATURAL_CENTER[1], "label": "자연과학캠퍼스 기준"}
+    with pytest.raises(campuses.OutsideServiceAreaError) as e:
+        campuses.resolve_search_location(location=outside, campus=NATURAL)
+    assert e.value.campus_name == "자연과학캠퍼스" and e.value.radius_m == 1000
+    # 빈 지도의 중심은 사용자가 보낸 위치 그대로
+    assert e.value.center == {"lat": outside["lat"], "lng": outside["lng"], "label": "현재 지도 중심"}
 
 
-def test_resolve_ignores_other_campus_area():
-    # 인문사회 캠퍼스 안의 좌표라도 검색 대상이 자연과학이면 인정하지 않는다
-    loc = campuses.resolve_search_location(
-        location={"lat": HUMANITIES_CENTER[0], "lng": HUMANITIES_CENTER[1]}, campus=NATURAL)
-    assert loc["label"] == "자연과학캠퍼스 기준" and loc["lat"] == NATURAL_CENTER[0]
+def test_resolve_rejects_other_campus_area():
+    # 인문사회 캠퍼스 안의 좌표라도 검색 대상이 자연과학이면 영역 밖이다
+    humanities = {"lat": HUMANITIES_CENTER[0], "lng": HUMANITIES_CENTER[1]}
+    with pytest.raises(campuses.OutsideServiceAreaError):
+        campuses.resolve_search_location(location=humanities, campus=NATURAL)
+    # campus 를 주지 않으면 기본 캠퍼스(자연과학)로 본다
+    with pytest.raises(campuses.OutsideServiceAreaError):
+        campuses.resolve_search_location(location=humanities)
     # 같은 좌표를 인문사회 기준으로 보면 인정한다
-    loc = campuses.resolve_search_location(
-        location={"lat": HUMANITIES_CENTER[0], "lng": HUMANITIES_CENTER[1]}, campus=HUMANITIES)
+    loc = campuses.resolve_search_location(location=humanities, campus=HUMANITIES)
     assert loc["label"] == "현재 지도 중심"
 
 
 @pytest.mark.parametrize("bad", [
-    None, "37.29,126.97", [37.29, 126.97], {}, {"lat": 37.29}, {"lat": "37.29", "lng": "126.97"},
+    "37.29,126.97", [37.29, 126.97], {}, {"lat": 37.29}, {"lat": "37.29", "lng": "126.97"},
     {"lat": True, "lng": True}, {"lat": float("nan"), "lng": 126.97}, {"lat": 95, "lng": 126.97},
     {"lat": 37.29, "lng": 200},
 ])
-def test_resolve_falls_back_when_location_is_malformed(bad):
-    loc = campuses.resolve_search_location(location=bad, campus=NATURAL)
+def test_resolve_raises_when_location_is_malformed(bad):
+    with pytest.raises(campuses.OutsideServiceAreaError) as e:
+        campuses.resolve_search_location(location=bad, campus=NATURAL)
+    # 좌표를 쓸 수 없으면 빈 지도의 중심은 캠퍼스 중심
+    assert e.value.center == {"lat": NATURAL_CENTER[0], "lng": NATURAL_CENTER[1], "label": "자연과학캠퍼스 기준"}
+
+
+def test_resolve_with_none_location_uses_campus_center():
+    loc = campuses.resolve_search_location(location=None, campus=NATURAL)
     assert loc == {"lat": NATURAL_CENTER[0], "lng": NATURAL_CENTER[1], "label": "자연과학캠퍼스 기준"}
 
 
