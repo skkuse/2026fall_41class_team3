@@ -50,8 +50,24 @@ def init_db(engine: Engine) -> None:
         if not exists:
             raw.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
             raw.commit()
+        else:
+            _add_missing_columns(raw)
     finally:
         raw.close()
+
+
+# 이미 만들어 둔 DB에 나중에 추가된 열 (migration 도구 대신 최소한으로)
+_ADDED_COLUMNS = [
+    ("calendar_export", "html_link", "TEXT"),   # 12-05 정우진 요청
+]
+
+
+def _add_missing_columns(raw) -> None:
+    for table, column, decl in _ADDED_COLUMNS:
+        cols = {r[1] for r in raw.execute(f"PRAGMA table_info({table})")}
+        if cols and column not in cols:
+            raw.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+    raw.commit()
 
 
 _engine: Engine | None = None

@@ -347,6 +347,7 @@ class CalendarExport(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey('app_user.user_id'), primary_key=True)
     schedule_id: Mapped[int] = mapped_column(ForeignKey('schedule.schedule_id'), primary_key=True)
     google_event_id: Mapped[str] = mapped_column(Text, nullable=False)
+    html_link: Mapped[Optional[str]] = mapped_column(Text)
     exported_at: Mapped[str] = mapped_column(Text, nullable=False)
 
     schedule: Mapped['Schedule'] = relationship('Schedule', back_populates='calendar_export')

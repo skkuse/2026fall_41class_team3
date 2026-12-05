@@ -361,6 +361,7 @@ CREATE TABLE calendar_export (                              -- Google 캘린더�
     user_id          INTEGER NOT NULL REFERENCES app_user(user_id) ON DELETE CASCADE,
     schedule_id      INTEGER NOT NULL REFERENCES schedule(schedule_id) ON DELETE CASCADE,
     google_event_id  TEXT    NOT NULL,
+    html_link        TEXT,                                   -- Google이 돌려준 일정 페이지 주소
     exported_at      TEXT    NOT NULL,
     PRIMARY KEY (user_id, schedule_id)
 );
