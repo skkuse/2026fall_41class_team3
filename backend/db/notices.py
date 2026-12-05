@@ -217,7 +217,7 @@ def get_notice(notice_id: int) -> dict | None:
         if n is None:
             return None
         d = _notice(n)
-        d["postings"] = [{"board_id": p.board_id, "board_name": p.board.name, "url": p.url}
+        d["postings"] = [{"board_id": p.board_id, "board_name": p.board.name, "article_no": p.article_no, "url": p.url}
                          for p in n.notice_posting]
         return d
 
