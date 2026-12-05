@@ -13,6 +13,8 @@ type State = {
   error: string;
   /** 이 화면에서 한 좋아요 동작으로 알게 된 메모. 목록보다 우선한다. */
   known: Record<string, string | null>;
+  /** 불러온 뒤 좋아요를 취소한 장소. 내 좋아요 창에서 다시 켤 수 있게 목록에는 남긴다. */
+  cancelled: Record<string, true>;
 };
 
 const emptyState = (owner: number | null): State => ({
@@ -21,6 +23,7 @@ const emptyState = (owner: number | null): State => ({
   items: [],
   error: "",
   known: {},
+  cancelled: {},
 });
 
 function listErrorMessage(error: unknown): string {
@@ -56,7 +59,7 @@ export function useMyLikes(userId: number | null, onUnauthorized: () => void) {
     listMyLikes(controller.signal)
       .then(({ items }) => {
         if (controller.signal.aborted) return;
-        update((prev) => ({ ...prev, status: "ready", items }));
+        update((prev) => ({ ...prev, status: "ready", items, cancelled: {} }));
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -81,20 +84,25 @@ export function useMyLikes(userId: number | null, onUnauthorized: () => void) {
   /** 좋아요 등록·메모 저장 응답의 메모를 기억한다. */
   const remember = useCallback(
     (placeId: string, memo: string | null) =>
-      update((prev) => ({
-        ...prev,
-        known: { ...prev.known, [placeId]: memo },
-      })),
+      update((prev) => {
+        const cancelled = { ...prev.cancelled };
+        delete cancelled[placeId];
+        return {
+          ...prev,
+          known: { ...prev.known, [placeId]: memo },
+          cancelled,
+        };
+      }),
     [update],
   );
 
-  /** 좋아요를 취소한 장소를 목록에서 뺀다. */
+  /** 좋아요를 취소한 장소를 표시한다. 다음에 불러올 때 목록에서 빠진다. */
   const forget = useCallback(
     (placeId: string) =>
       update((prev) => ({
         ...prev,
-        items: prev.items.filter((item) => item.place_id !== placeId),
         known: { ...prev.known, [placeId]: null },
+        cancelled: { ...prev.cancelled, [placeId]: true },
       })),
     [update],
   );
@@ -106,6 +114,8 @@ export function useMyLikes(userId: number | null, onUnauthorized: () => void) {
     return state.items.find((item) => item.place_id === placeId)?.memo ?? null;
   };
 
+  const isCancelled = (placeId: string) => placeId in state.cancelled;
+
   // 사용자가 바뀌거나 화면이 사라지면 진행 중인 요청을 버린다.
   useEffect(() => () => controllerRef.current?.abort(), [userId]);
 
@@ -113,12 +123,17 @@ export function useMyLikes(userId: number | null, onUnauthorized: () => void) {
     loggedIn: userId !== null,
     status: state.status,
     items: state.items,
+    /** 지금 좋아요 중인 장소 수 (취소한 장소 제외). */
+    likedCount: state.items.filter(
+      (item) => !(item.place_id in state.cancelled),
+    ).length,
     error: state.error,
     load,
     ensureLoaded,
     remember,
     forget,
     memoOf,
+    isCancelled,
   };
 }
 

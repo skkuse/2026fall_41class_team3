@@ -162,7 +162,12 @@ export default function MapChatView({
         <MyLikesDialog
           campus={campus}
           myLikes={myLikes}
-          onClose={() => setMyLikesOpen(false)}
+          like={like}
+          onClose={() => {
+            setMyLikesOpen(false);
+            // 창에서 난 오류 문구가 나중에 장소 말풍선에 남지 않게 지운다.
+            myLikes.items.forEach((item) => like.clearFeedback(item.place_id));
+          }}
         />
       )}
     </section>

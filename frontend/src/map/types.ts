@@ -43,6 +43,9 @@ export type MapMarker = MapPlace & {
   search_center: SearchCenter;
 };
 
+/** 좋아요 요청에 필요한 값. 지도 마커와 내 좋아요 항목 모두 가지고 있다. */
+export type LikeTarget = Pick<MapMarker, "place_id" | "place_url" | "campus">;
+
 export type LikeResult = {
   place_id: string;
   created: boolean;

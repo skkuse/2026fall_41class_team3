@@ -13,7 +13,7 @@ import {
 } from "./api";
 import { applyLikeResult } from "./artifacts";
 import type { MyLikes } from "./useMyLikes";
-import type { MapMarker } from "./types";
+import type { LikeTarget, MapMarker } from "./types";
 
 export type LikeFeedback = { kind: "error" | "done"; text: string };
 
@@ -74,7 +74,7 @@ export function usePlaceLike({
   );
 
   const put = useCallback(
-    (place: MapMarker, memo: string, memoOnly: boolean) =>
+    (place: LikeTarget, memo: string, memoOnly: boolean) =>
       run(place.place_id, async () => {
         const result = await likePlace(place, memo);
         onMarkersChange((prev) =>
@@ -92,18 +92,18 @@ export function usePlaceLike({
 
   /** 좋아요 등록. 메모를 함께 적었으면 같이 저장한다. */
   const like = useCallback(
-    (place: MapMarker, memo: string) => put(place, memo, false),
+    (place: LikeTarget, memo: string) => put(place, memo, false),
     [put],
   );
 
   /** 이미 좋아요한 장소의 메모만 바꾼다 (같은 PUT, 비우면 메모가 지워진다). */
   const saveMemo = useCallback(
-    (place: MapMarker, memo: string) => put(place, memo, true),
+    (place: LikeTarget, memo: string) => put(place, memo, true),
     [put],
   );
 
   const unlike = useCallback(
-    (place: MapMarker) =>
+    (place: LikeTarget) =>
       run(place.place_id, async () => {
         const result = await unlikePlace(place.place_id);
         onMarkersChange((prev) =>

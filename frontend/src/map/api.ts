@@ -1,6 +1,11 @@
 // 좋아요 API (backend/api/map_places.py). 모두 로그인이 필요하고 lib/http.ts의 request를 쓴다.
 import { ApiError, request } from "../lib/http";
-import type { LikeResult, MapMarker, MyPlaceLike, UnlikeResult } from "./types";
+import type {
+  LikeResult,
+  LikeTarget,
+  MyPlaceLike,
+  UnlikeResult,
+} from "./types";
 
 const likePath = (placeId: string) =>
   `/api/places/${encodeURIComponent(placeId)}/like`;
@@ -10,7 +15,7 @@ const likePath = (placeId: string) =>
  * memo가 비면 보내지 않는다. 서버는 memo를 생략하면 기존 메모를 지우므로,
  * 메모를 지키려면 현재 메모를 다시 넘겨야 한다.
  */
-export const likePlace = (place: MapMarker, memo: string) => {
+export const likePlace = (place: LikeTarget, memo: string) => {
   const trimmed = memo.trim();
   return request<LikeResult>(likePath(place.place_id), {
     method: "PUT",
