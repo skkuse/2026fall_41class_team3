@@ -41,14 +41,24 @@
 
 `backend/requirements.txt`를 설치하고 기존 DB 파일과 API·Worker가 공유할 이미지 폴더를 지정한다.
 이 프로그램은 스키마와 초기 데이터를 생성하거나 변경하지 않는다. DB가 없으면 `DB_FILE_NOT_FOUND`로 종료한다.
-DB 담당자가 제공한 초기 데이터로 DB를 먼저 준비해야 한다.
+로컬 개발 DB는 DB 담당자가 제공한 스키마·초기 데이터를 사용해 직접 준비할 수 있다. 실제 환경 파일의 비밀값을 문서에 복사하지 않는다.
+
+새 환경에서는 아래처럼 `DB_PATH`를 먼저 지정한 후 초기 데이터를 등록한다. `db.seed_data`만 실행할 때 `.env` 자동 로딩에 의존하지 않는다.
+
+```powershell
+$env:DB_PATH = '../data/app.db'
+$env:CALENDAR_IMAGE_DIR = '../data/calendar-images'
+..\.venv\Scripts\python.exe -m db.seed_data
+```
+
+이 명령은 제공된 초기 데이터와 기존 행을 맞추며 DB에 없는 ID는 추가한다. 기존 테이블의 누락 컬럼을 자동 마이그레이션하지 않는다. 배포용 DB 변경과 기존 사용자 참조는 DB 담당자와 별도로 맞춘다.
 
 PowerShell에서 `backend/`를 작업 디렉터리로 실행한다. DB 경로의 상대 위치도 이 디렉터리 기준이다.
 `.env`가 있으면 읽으며 환경변수 또는 CLI 옵션으로 경로를 지정할 수 있다.
 
 ```powershell
 $env:DB_PATH = '../data/app.db'
-$env:CALENDAR_IMAGE_DIR = 'C:\calendar-data\images'
+$env:CALENDAR_IMAGE_DIR = '../data/calendar-images'
 # OPENAI_API_KEY는 로컬 환경 또는 .env에 설정한다.
 ```
 
@@ -160,4 +170,47 @@ Worker는 기존 채팅 `agent.run_agent`와 독립적인 캘린더 Agent를 사
 테스트는 임시 DB와 제공 초기 데이터, 대체 GPT HTTP 응답을 사용한다. JSON/JSONL/표준 입력을 별도 Worker 프로세스에서
 처리하고 API 프로세스로 일정·이미지·공통 계열 연결·중복 생략을 확인한다. 수집 테스트는 고정 공지 제외,
 다음 페이지 이동, 최신 30개 제한, 게시판별 HTML 구조, 이미지 순서, 오류 후 계속 처리와 Worker 전달을 검증한다.
-실제 GPT의 정확도 검증은 별도다. 실제 웹 수집 확인 범위와 제한은 `SPEC_REVIEW.md`에 기록한다.
+실제 GPT 표본 평가와 로컬 DB·FE 연동 확인 결과, 전체 일괄 처리와 구분한 범위·제약은 `SPEC_REVIEW.md`에 기록한다.
+
+## 공지 원문 DB 적재와의 구분
+
+현재 흐름은 `calendar_processing.crawler → JSONL → calendar_processing.worker → schedule`이다.
+DB 담당자의 `scripts.load_notices`는 원문을 `notice`·`notice_posting` 등에 저장하는 별도 흐름이며 캘린더의 선행 실행 조건이 아니다.
+현재 Worker의 `noticeId`에는 DB 내부 `notice.notice_id`가 아니라 원본 게시판의 글 번호를 넣는다.
+수집 본문·전체 이미지 배열은 로컬 JSONL에 남지만 일정 DB에는 요약·원문 URL·첫 이미지 경로를 저장한다.
+
+## 실제 프론트에서 확인
+
+담당자 프론트를 통합한 브랜치에서 `frontend/` 패키지를 설치하고 별도 터미널로 실행한다.
+캘린더 백엔드 PR에는 프론트 병합·이미지 UI 수정 커밋을 포함하지 않는다.
+
+```powershell
+# backend/ 터미널
+..\.venv\Scripts\python.exe -m flask --app app run --host 127.0.0.1 --port 5000 --no-reload
+```
+
+```powershell
+# frontend/ 터미널
+$env:VITE_CALENDAR_USE_API = 'true'
+npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+`http://127.0.0.1:5173/`에서 학과 일정 → 소프트웨어융합대학 → 소프트웨어학과를 선택한다.
+실제 API 모드는 DB에서 받은 sourceUrl·imageUrl을 사용한다. 기본 예시 모드에는 두 값이 null이어서 원문 버튼·이미지가 나오지 않는다.
+Vite는 `/api`를 5000번 백엔드로 전달하며 상대 이미지 URL은 현재 출처를 기준으로 해석한다.
+현재 조회 학과의 5개월 데이터를 화면 메모리에 유지하고 월 이동 시 재요청하지 않는다. 프론트가 DB 파일에 직접 접근하지 않는다.
+서버 실행 메시지의 개발 서버 WARNING은 로컬 실행 오류가 아니다. 포트 사용 중 오류가 있으면 기존 실행을 확인한 뒤 해당 서버를 종료하거나 포트를 맞춘다.
+
+## 검증 범위
+
+2026-12-05 관련 테스트는 캘린더·저장 계약 142개와 DB 적재 스크립트·로그인·모델/스키마·DB 함수 21개가 통과했다.
+전체 저장소의 모든 테스트가 통과했다는 의미는 아니다. 실제 OpenAI를 호출하지 않는 테스트이며 다음처럼 선택 실행할 수 있다.
+
+```powershell
+# backend/에서
+$calendarTests = @(Get-ChildItem tests/test_calendar*.py | ForEach-Object { $_.FullName })
+..\.venv\Scripts\python.exe -m pytest @calendarTests tests/test_schedules.py -q
+..\.venv\Scripts\python.exe -m pytest tests/test_load_scripts.py tests/test_login_db.py tests/test_models_match_schema.py tests/test_db_functions.py -q
+```
+
+DB 적재 스크립트 테스트는 최신 `db/init` 기반의 백엔드 전용 브랜치에서 제공된다. 실제 API 키 없이도 실행한다.
