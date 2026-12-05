@@ -9,6 +9,7 @@ import { calendarPreview, softwareDepartment } from "./calendar/previewData";
 import { getCalendarReturn, returnKey } from "./calendar/googleReturn";
 
 const CalendarPage = lazy(() => import("./calendar/CalendarPage"));
+const MapDevHarness = lazy(() => import("./map/dev/MapDevHarness"));
 
 const loginButton =
   "min-w-[76px] cursor-pointer rounded-[5px] border-0 bg-[#18212d] px-3.5 py-2 text-[12px] text-white transition-colors duration-150 hover:bg-[#2b394a] disabled:opacity-60 max-[600px]:min-w-[66px]";
@@ -62,6 +63,7 @@ function App() {
   const [calendarVisited, setCalendarVisited] = useState(
     activeTab === "calendar",
   );
+  const [mapVisited, setMapVisited] = useState(false);
   const [session, setSession] = useState<Session>();
   const [dialog, setDialog] = useState<
     "login" | "onboarding" | "settings" | "logout"
@@ -240,6 +242,7 @@ function App() {
                 onClick={() => {
                   setActiveTab(tab.id);
                   if (tab.id === "calendar") setCalendarVisited(true);
+                  if (tab.id === "map") setMapVisited(true);
                 }}
               >
                 <TabIcon tab={tab.id} />
@@ -285,6 +288,19 @@ function App() {
                   />
                 </Suspense>
               )}
+            </div>
+          )}
+          {mapVisited && (
+            <div hidden={activeTab !== "map"}>
+              <Suspense
+                fallback={<p role="status">지도를 불러오는 중입니다.</p>}
+              >
+                <MapDevHarness
+                  visible={activeTab === "map"}
+                  userId={user?.id ?? null}
+                  onRequireLogin={requireLogin}
+                />
+              </Suspense>
             </div>
           )}
         </main>
