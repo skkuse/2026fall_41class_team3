@@ -353,7 +353,8 @@ function LikeSection({
             value={draft}
             maxLength={MEMO_MAX}
             disabled={pending || (liked && !memoKnown)}
-            placeholder={liked ? "메모 없음" : "예: 조용하고 콘센트 많음"}
+            // 안내문은 저장되지 않는다 (FR-MAP-13). 이름을 직접 적도록 유도
+            placeholder={liked ? "메모 없음" : place.name}
             className="h-8 min-w-0 flex-1 rounded-md border border-solid border-input bg-white px-2.5 text-[13px] text-[#24332d] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:bg-secondary disabled:text-muted-foreground"
             onChange={(event) => setDraft(event.target.value)}
           />
