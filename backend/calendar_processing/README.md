@@ -181,8 +181,9 @@ DB 담당자의 `scripts.load_notices`는 원문을 `notice`·`notice_posting` �
 
 ## 실제 프론트에서 확인
 
-담당자 프론트를 통합한 브랜치에서 `frontend/` 패키지를 설치하고 별도 터미널로 실행한다.
-캘린더 백엔드 PR에는 프론트 병합·이미지 UI 수정 커밋을 포함하지 않는다.
+PR #5의 `feat/calendar-backend`는 최신 `llm/feat_chat`과 캘린더 통합 브랜치를 병합한 상태다.
+기존 프론트·채팅 기능을 유지하고 수동 크롤러·Worker와 상대 이미지 URL 처리를 함께 제공한다.
+`frontend/`에서 `npm.cmd ci`로 패키지를 설치하고 별도 터미널로 실행한다.
 
 ```powershell
 # backend/ 터미널
@@ -213,4 +214,9 @@ $calendarTests = @(Get-ChildItem tests/test_calendar*.py | ForEach-Object { $_.F
 ..\.venv\Scripts\python.exe -m pytest tests/test_load_scripts.py tests/test_login_db.py tests/test_models_match_schema.py tests/test_db_functions.py -q
 ```
 
-DB 적재 스크립트 테스트는 최신 `db/init` 기반의 백엔드 전용 브랜치에서 제공된다. 실제 API 키 없이도 실행한다.
+DB 적재 스크립트 테스트는 최신 DB 변경을 포함한 통합 브랜치에서도 제공된다. 실제 API 키 없이도 실행한다.
+
+2026-12-08 통합 검증에서는 `backend/`에서 `..\.venv\Scripts\python.exe -m pytest tests -q`를 실행해
+499개가 통과하고 실제 Kakao 호출 테스트 2개가 건너뛰어졌다. 프론트 `npm.cmd run build`와
+`npm.cmd run lint`도 통과했다. 기존 DB 복사본으로 학과 선택·일정 상세·대표 이미지 로딩을 확인했으며,
+월 이동 중 추가 조회 없이 보유 범위 밖 안내가 표시됐다. 원본 DB와 실제 외부 API는 변경하지 않았다.
