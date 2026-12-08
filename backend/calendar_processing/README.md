@@ -51,7 +51,8 @@ $env:CALENDAR_IMAGE_DIR = '../data/calendar-images'
 ..\.venv\Scripts\python.exe -m db.seed_data
 ```
 
-이 명령은 제공된 초기 데이터와 기존 행을 맞추며 DB에 없는 ID는 추가한다. 기존 테이블의 누락 컬럼을 자동 마이그레이션하지 않는다. 배포용 DB 변경과 기존 사용자 참조는 DB 담당자와 별도로 맞춘다.
+이 명령은 제공된 초기 데이터와 기존 행을 맞추며 DB에 없는 ID는 추가한다. 최신 `init_db()`는 기존 DB에 없는
+`calendar_export.html_link`도 추가한다. 그 밖의 스키마 변경이나 기존 사용자 참조 변경은 DB 담당자와 별도로 맞춘다.
 
 PowerShell에서 `backend/`를 작업 디렉터리로 실행한다. DB 경로의 상대 위치도 이 디렉터리 기준이다.
 `.env`가 있으면 읽으며 환경변수 또는 CLI 옵션으로 경로를 지정할 수 있다.
@@ -217,6 +218,6 @@ $calendarTests = @(Get-ChildItem tests/test_calendar*.py | ForEach-Object { $_.F
 DB 적재 스크립트 테스트는 최신 DB 변경을 포함한 통합 브랜치에서도 제공된다. 실제 API 키 없이도 실행한다.
 
 2026-12-08 통합 검증에서는 `backend/`에서 `..\.venv\Scripts\python.exe -m pytest tests -q`를 실행해
-499개가 통과하고 실제 Kakao 호출 테스트 2개가 건너뛰어졌다. 프론트 `npm.cmd run build`와
+510개가 통과하고 실제 Kakao 호출 테스트 2개가 건너뛰어졌다. 프론트 `npm.cmd run build`와
 `npm.cmd run lint`도 통과했다. 기존 DB 복사본으로 학과 선택·일정 상세·대표 이미지 로딩을 확인했으며,
 월 이동 중 추가 조회 없이 보유 범위 밖 안내가 표시됐다. 원본 DB와 실제 외부 API는 변경하지 않았다.
