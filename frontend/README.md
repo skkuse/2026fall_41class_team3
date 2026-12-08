@@ -22,7 +22,8 @@ npm.cmd run dev -- --host 127.0.0.1 --port 5173 --strictPort
 - `VITE_CALENDAR_USE_API=true`이면 실제 조회 API를 사용한다. 이 설정이 없으면 기존 예시 데이터 모드다.
 - `/api` 요청은 Vite 개발 프록시가 `127.0.0.1:5000`으로 전달한다. 일정의 상대 이미지 URL도 같은 프록시를 사용한다.
 - 최초 조회와 학과 변경 때 기준 월 앞뒤 2개월을 조회한다. 월 이동만으로는 재조회하지 않으며, 받은 범위를 벗어나면 안내를 표시한다.
-- Google Calendar 추가 버튼은 백엔드 연동 구현 전까지 기존 비활성화 상태를 유지한다.
+- `feat/google-calendar`에서는 상세 화면의 Google Calendar 추가 버튼을 연결했다. 실제 일정 모드에서 기존 서비스 로그인을 확인하고 Google 연결·등록 API를 호출한다. 예시 일정은 등록하지 않는다.
+- Google Cloud 설정과 실제 계정 검증은 아직 대기 상태다. 설정·응답·복귀 방식은 [Google 연동 안내](../backend/google_calendar/README.md)를 따른다.
 - 로컬 DB와 이미지 파일은 Git에 포함하지 않는다. 서버 배포 시 DB와 이미지 저장 경로, `/api` 전달 설정을 별도로 준비한다.
 
 # React + TypeScript + Vite

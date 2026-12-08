@@ -221,3 +221,6 @@ DB 적재 스크립트 테스트는 최신 DB 변경을 포함한 통합 브랜�
 510개가 통과하고 실제 Kakao 호출 테스트 2개가 건너뛰어졌다. 프론트 `npm.cmd run build`와
 `npm.cmd run lint`도 통과했다. 기존 DB 복사본으로 학과 선택·일정 상세·대표 이미지 로딩을 확인했으며,
 월 이동 중 추가 조회 없이 보유 범위 밖 안내가 표시됐다. 원본 DB와 실제 외부 API는 변경하지 않았다.
+
+Google Calendar는 별도 `feat/google-calendar` 브랜치에서 구현한다. 해당 브랜치의 전체 백엔드 검증은
+566개 통과·2개 건너뜀이며, [Google 연동 안내](../google_calendar/README.md)에 설정과 실제 계정 검증 대기 상태를 기록했다.

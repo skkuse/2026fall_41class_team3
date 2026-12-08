@@ -17,18 +17,19 @@
 | 이미지·로그 | 신규 일정이 확정된 공지의 첫 이미지 저장. 실패 시 NULL로 정상 저장을 계속하고 DB 실패 시 새 이미지 정리. 상태·개수·식별자 로그만 남기며 본문·evidence·비밀키는 기록하지 않는다. |
 | 프론트 | 실제 API 모드에서 학과 선택, FullCalendar, 상세·이미지·원문 링크와 월 이동을 확인했다. 기본 모드는 예시 데이터이며 실제 연동에는 VITE_CALENDAR_USE_API=true가 필요하다. |
 | 실행 경계 | 웹 API와 일회성 Worker는 같은 DB·이미지 경로를 사용하는 별도 프로세스다. 자동 큐·상시 Worker·ACK·자동 재시도는 현재 범위에 없다. |
-| Google Calendar | 확정 설계와 calendar_export.html_link의 공통 스키마·ORM·기존 DB 열 추가가 제공된다. OAuth·등록 API·링크 저장/반환과 실제 Google 연동은 별도 후속 작업이다. 기존 DB 보조 함수의 존재를 기능 구현 완료로 보지 않는다. |
+| Google Calendar | feat/google-calendar에서 OAuth·등록 API·암호화 토큰 갱신·링크 저장/반환·프론트 버튼과 복귀 안내를 구현했다. 대체 응답 검증을 마쳤으며 Google Cloud 미준비로 실제 계정 검증은 대기다. 상세는 ../google_calendar/README.md를 따른다. |
 
 ## 코드와 제출 상태
 
 - feat/calendar-backend → llm/feat_chat 대상 PR #5: https://github.com/skkuse/2026fall_41class_team3/pull/5 . 최신 통합 브랜치를 기준으로 수동 크롤러·Worker와 프론트 연동 변경을 함께 제출한다. 기존 커밋을 유지하며 병합했다.
 - 기존 캘린더 프론트·조회 API는 대상 브랜치에 포함되어 있다. PR에는 상대 이미지 URL 처리와 실행 안내가 추가되며 기존 채팅·대화 기록·지도 API를 유지한다.
+- Google 기능은 PR #5 통합 커밋 2e68a71에서 별도 feat/google-calendar 브랜치를 생성해 구현했다. 이번 기능을 PR #5에 추가 push하지 않는다.
 - 공유 스키마에는 단과대학·학부대학 17개, department 78개, 게시판 91개가 제공된다. 요청한 세부 전공 73~78과 연결을 확인했다. 신규 캘린더 목록에서 중간 학부를 제외하고 기존 사용자·온보딩 참조는 유지한다.
 - scripts.load_notices는 공지 원문 DB 적재용으로 현재 캘린더 JSONL 흐름과 별도다. 현재 Worker가 notice DB를 먼저 조회한다고 설명하지 않는다.
 
 ## 자동 테스트
 
-- 2026-12-08 최신 지도 프론트·SMTP 변경까지 병합한 전체 backend/tests 실행: 510개 통과, 실제 Kakao 호출 테스트 2개 건너뜀. 실제 OpenAI·Kakao·SMTP 서버를 호출하지 않았다.
+- 2026-12-08 Google 기능과 최신 지도 프론트·SMTP 변경을 포함한 전체 backend/tests 실행: 566개 통과, 실제 Kakao 호출 테스트 2개 건너뜀. 실제 Google·OpenAI·Kakao·SMTP 서버를 호출하지 않았다.
 - 입력·후보 구조, 날짜·KST/UTC·배타적 경계, 공지 중복, 다섯 계열 연결, 첫 이미지·롤백, Worker 파일/표준 입력, 공개 API와 기존 목록 공존, 수집 파서·고정 공지·페이지 이동을 검증한다.
 - 기존 html_link 열이 없는 DB에서 공통 앱이 열을 추가하고, 기존 일정·Google 등록 기록과 공개 API 조회를 보존하는 회귀 테스트를 추가했다. 재실행 시 열 추가가 중복되지 않는 것도 확인했다.
 - 프론트 빌드·린트 통과. 원본 DB의 복사본으로 실제 Vite 프록시·학과 선택·상세 이미지 로딩·월 이동을 재확인했다. 원본 DB와 비밀키 파일은 변경하지 않았다.
