@@ -16,6 +16,20 @@ class UnknownCampusError(ValueError):
     """목록에 없는 캠퍼스 id."""
 
 
+class OutsideServiceAreaError(ValueError):
+    """location 이 선택한 캠퍼스의 서비스 영역 밖이거나 좌표 형식이 틀림.
+
+    campus_name, radius_m: 안내 문구용. center: 빈 지도 artifact 의 중심
+    (보낸 좌표가 올바르면 그 위치 그대로, 아니면 캠퍼스 중심).
+    """
+
+    def __init__(self, campus_name: str, radius_m: int | float, center: dict):
+        super().__init__(f"{campus_name} 서비스 영역(반경 {radius_m}m) 밖")
+        self.campus_name = campus_name
+        self.radius_m = radius_m
+        self.center = center
+
+
 # --- 설정 파일 읽기 --------------------------------------------------------
 def _is_number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
@@ -114,16 +128,23 @@ def resolve_search_location(location=None, campus=None) -> dict:
     """검색 기준 위치 {lat, lng, label} 확정.
 
     1. 검색 대상 캠퍼스: campus, 없으면 기본 캠퍼스. 목록에 없는 id 면 UnknownCampusError
-    2. location 이 그 캠퍼스 서비스 영역 안이면 location (label "현재 지도 중심")
-    3. 없거나 영역 밖이거나 형식이 틀리면 거절하지 않고 그 캠퍼스 중심 (label "○○캠퍼스 기준")
+    2. location 이 없으면(None) 그 캠퍼스 중심 (label "○○캠퍼스 기준")
+    3. location 이 그 캠퍼스 서비스 영역 안이면 location (label "현재 지도 중심")
+    4. location 이 영역 밖이거나 형식이 틀리면 OutsideServiceAreaError. 다른 캠퍼스 영역은 인정하지 않음
     """
     campus_id = get_default_campus()["id"] if campus is None else campus
     info = _get(campus_id)
 
-    if isinstance(location, dict):
-        lat, lng = location.get("lat"), location.get("lng")
-        if _is_coordinate(lat, lng) and is_within_service_area(lat, lng, campus_id):
-            return {"lat": lat, "lng": lng, "label": CURRENT_MAP_CENTER_LABEL}
+    if location is None:
+        center = info["center"]
+        return {"lat": center["lat"], "lng": center["lng"], "label": f"{info['name']} 기준"}
 
-    center = info["center"]
-    return {"lat": center["lat"], "lng": center["lng"], "label": f"{info['name']} 기준"}
+    lat, lng = (location.get("lat"), location.get("lng")) if isinstance(location, dict) else (None, None)
+    if _is_coordinate(lat, lng):
+        if is_within_service_area(lat, lng, campus_id):
+            return {"lat": lat, "lng": lng, "label": CURRENT_MAP_CENTER_LABEL}
+        shown = {"lat": lat, "lng": lng, "label": CURRENT_MAP_CENTER_LABEL}
+    else:
+        center = info["center"]
+        shown = {"lat": center["lat"], "lng": center["lng"], "label": f"{info['name']} 기준"}
+    raise OutsideServiceAreaError(info["name"], info["service_radius_m"], shown)

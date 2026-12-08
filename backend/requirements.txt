@@ -7,3 +7,4 @@ requests>=2.31
 chromadb>=1.0,<2
 langchain-openai>=1.0,<2
 beautifulsoup4>=4.12,<5
+langchain>=1.0,<2

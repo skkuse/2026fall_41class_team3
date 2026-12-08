@@ -42,3 +42,7 @@ data/
 .DS_Store
 Thumbs.db
 *.log
+
+# ===== 테스트 관련 =====
+jar.txt
+msg.json
