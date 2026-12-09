@@ -4,6 +4,7 @@ import luxonPlugin from "@fullcalendar/luxon3";
 import koLocale from "@fullcalendar/core/locales/ko";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import LoadingIndicator from "../components/LoadingIndicator";
 import { Button } from "../components/ui/button";
 import {
   listDepartments,
@@ -142,7 +143,7 @@ export default function CalendarPage({
   const message = !query
     ? "학과를 선택해 주세요."
     : !response
-      ? "일정을 불러오는 중입니다."
+      ? ""
       : response.error
         ? `일정을 불러오지 못했습니다. ${response.error}`
         : outside
@@ -172,22 +173,12 @@ export default function CalendarPage({
   const daysInMonth = new Date(`${monthDate(shiftMonth(month, 1))}T00:00:00Z`);
   daysInMonth.setUTCDate(0);
   const today = seoulDay(new Date());
+  if (query && !response) {
+    return <LoadingIndicator label="일정을 불러오는 중" className="absolute inset-0" />;
+  }
+
   return (
-    <section
-      className="min-h-[calc(100vh-64px)] bg-white p-[clamp(18px,3.2vw,46px)] text-[#111] [--color-accent:#f4f8f6] [--color-accent-foreground:#111] [--color-border:var(--color-calendar-border)] [--color-ring:var(--color-primary)] max-[600px]:min-h-[calc(100vh-58px)] max-[600px]:px-2.5"
-      aria-labelledby="calendar-heading"
-    >
-      <header className="mx-auto mb-[23px] max-w-[1340px]">
-        <h1
-          id="calendar-heading"
-          className="m-0 mb-1.5 text-[clamp(1.4rem,3vw,1.95rem)] font-[750] tracking-[-0.04em] text-[#080808]"
-        >
-          학과 일정
-        </h1>
-        <p className="m-0 text-[0.9rem] leading-[1.6] text-[#414141] break-keep">
-          학사일정과 학과 행사를 한눈에 보고, 놓치기 쉬운 마감도 챙겨보세요.
-        </p>
-      </header>
+    <>
       {googleNotice && (
         <p
           className="my-3 rounded-md border border-solid border-calendar-border bg-white px-3 py-2.5 text-[0.84rem] text-[#252525]"
@@ -450,6 +441,6 @@ export default function CalendarPage({
           }}
         />
       )}
-    </section>
+    </>
   );
 }

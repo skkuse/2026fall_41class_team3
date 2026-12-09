@@ -1,22 +1,26 @@
 // 임시 개발용 화면. 총괄 FE의 App 상태(campus, mapMarkers, 메시지)와 ChatPanel이
 // 들어오기 전까지 그 역할을 대신한다. 총괄과 연결하면 이 폴더를 지운다 (계획 6절 5단계).
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { applyMapArtifacts } from "../artifacts";
-import { useCampus } from "../campus";
 import MapChatView from "../MapChatView";
 import { mockPresets } from "../mockArtifacts";
-import type { LatLng, MapMarker } from "../types";
+import type { CampusId, LatLng, MapMarker } from "../types";
 import DevChatPanel, { type DevChatMessage } from "./DevChatPanel";
 import {
   chatErrorMessage,
   describeArtifacts,
   isConversationNotFound,
   postChat,
-} from "./devChatApi";
+} from "../../chat/api";
 
 type MapDevHarnessProps = {
   visible: boolean;
+  campus: CampusId;
+  onCampusChange: (campus: CampusId) => void;
   userId: number | null;
+  mapMarkers: MapMarker[];
+  onMapMarkersChange: Dispatch<SetStateAction<MapMarker[]>>;
+  placeToOpen?: { id: string };
   onRequireLogin: () => void;
 };
 
@@ -25,11 +29,14 @@ const devButton =
 
 export default function MapDevHarness({
   visible,
+  campus,
+  onCampusChange,
   userId,
   onRequireLogin,
+  mapMarkers,
+  onMapMarkersChange: setMapMarkers,
+  placeToOpen,
 }: MapDevHarnessProps) {
-  const [campus, setCampus] = useCampus();
-  const [mapMarkers, setMapMarkers] = useState<MapMarker[]>([]);
   const [lastMock, setLastMock] = useState("");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<DevChatMessage[]>([]);
@@ -47,7 +54,10 @@ export default function MapDevHarness({
   // 비로그인으로 대화하다 로그인한 경우는 그대로 둔다.
   if (owner !== userId) {
     setOwner(userId);
-    if (owner !== null) resetConversation();
+    if (owner !== null) {
+      setConversationId(null);
+      setMessages([]);
+    }
   }
 
   // 총괄의 handleSendMessage 역할. 지도 탭에서 보내므로 location이 붙어 온다.
@@ -103,8 +113,9 @@ export default function MapDevHarness({
     <MapChatView
       visible={visible}
       campus={campus}
-      onCampusChange={setCampus}
+      onCampusChange={onCampusChange}
       mapMarkers={mapMarkers}
+      placeToOpen={placeToOpen}
       onMapMarkersChange={setMapMarkers}
       userId={userId}
       onRequireLogin={onRequireLogin}

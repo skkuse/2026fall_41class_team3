@@ -24,6 +24,7 @@ type MapChatViewProps = {
   onCampusChange: (campus: CampusId) => void;
   /** App(총괄)이 보관하는 장소 목록. applyMapArtifacts로 만든다. */
   mapMarkers: MapMarker[];
+  placeToOpen?: { id: string };
   /** App(총괄)의 setMapMarkers. 좋아요 응답에 맞춰 하트와 좋아요 수를 고친다. */
   onMapMarkersChange: Dispatch<SetStateAction<MapMarker[]>>;
   /** 로그인 사용자 id. 바뀌면 내 좋아요 목록과 메모를 버린다. */
@@ -45,6 +46,7 @@ export default function MapChatView({
   campus,
   onCampusChange,
   mapMarkers,
+  placeToOpen,
   onMapMarkersChange,
   userId,
   onRequireLogin,
@@ -84,6 +86,7 @@ export default function MapChatView({
         visible={visible}
         campus={campus}
         markers={mapMarkers}
+        placeToOpen={placeToOpen}
         chatOpen={chatOpen}
         like={like}
         myLikes={myLikes}

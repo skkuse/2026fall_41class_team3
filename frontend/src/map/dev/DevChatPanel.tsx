@@ -4,7 +4,7 @@ import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import type { SendMessage } from "../MapChatView";
 import type { CampusId, LatLng } from "../types";
-import { MAX_MESSAGE_LEN } from "./devChatApi";
+import { MAX_MESSAGE_LEN } from "../../chat/api";
 
 export type DevChatMessage =
   | {

@@ -1,8 +1,6 @@
-// 임시 개발용 채팅 호출. 채팅 API 호출은 총괄 FE 담당이므로
-// 총괄의 handleSendMessage가 들어오면 이 폴더와 함께 지운다 (계획 6절 4·5단계).
-import { ApiError, request } from "../../lib/http";
-import { toMapArtifact } from "../artifacts";
-import type { CampusId, LatLng } from "../types";
+import { ApiError, request } from "../lib/http";
+import { toMapArtifact } from "../map/artifacts";
+import type { CampusId, LatLng } from "../map/types";
 
 /** 서버 MAX_MESSAGE_LEN (backend/api/chat.py, 팀 확정 전) */
 export const MAX_MESSAGE_LEN = 2000;
@@ -21,6 +19,24 @@ export type ChatResponse = {
   reply: string;
   artifacts: unknown;
 };
+
+type SavedConversation = { id: string; title: string | null };
+
+type SavedMessage = {
+  id: number;
+  role: "user" | "agent";
+  content: string;
+  created_at: string;
+};
+
+export const getChatConversations = (signal: AbortSignal) =>
+  request<{ items: SavedConversation[] }>("/api/chat/conversations", { signal });
+
+export const getChatMessages = (id: string, signal: AbortSignal) =>
+  request<{ items: SavedMessage[] }>(
+    `/api/chat/conversations/${encodeURIComponent(id)}/messages`,
+    { signal },
+  );
 
 export const postChat = (body: ChatRequest) =>
   request<ChatResponse>("/api/chat", {

@@ -1,20 +1,50 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import LoadingIndicator from "./components/LoadingIndicator";
 import { AppModal } from "./components/AppModal";
 import { Button } from "./components/ui/button";
-import { Info, UserRoundCog } from "lucide-react";
+import { ChevronDown, Info, MessageSquare, Plus, UserRoundCog } from "lucide-react";
 import { LoginDialog, ProfileDialog } from "./auth/AuthDialogs";
 import { departments, getSession, logout, type Session } from "./auth/api";
 import { ApiError } from "./lib/http";
+import CalendarLayout from "./calendar/CalendarLayout";
 import { calendarPreview, softwareDepartment } from "./calendar/previewData";
+import { getChatConversations } from "./chat/api";
+import ChatPanel from "./chat/ChatPanel";
+import type { MapMarker } from "./map/types";
+import { useCampus } from "./map/campus";
 import { getCalendarReturn, returnKey } from "./calendar/googleReturn";
 
 const CalendarPage = lazy(() => import("./calendar/CalendarPage"));
 const MapDevHarness = lazy(() => import("./map/dev/MapDevHarness"));
 
+const pageLoading = "h-[calc(100dvh-64px)] max-[600px]:h-[calc(100dvh-58px)]";
+
 const loginButton =
   "min-w-[76px] cursor-pointer rounded-[5px] border-0 bg-[#18212d] px-3.5 py-2 text-[12px] text-white transition-colors duration-150 hover:bg-[#2b394a] disabled:opacity-60 max-[600px]:min-w-[66px]";
 const tabIcon =
   "size-[18px] shrink-0 fill-none stroke-current [stroke-width:1.7] [stroke-linecap:round] [stroke-linejoin:round]";
+
+type ChatTab = { id: string; title?: string; savedId?: string; restoreId?: string; savedBy?: number };
+
+const lastChatKey = (userId: number) => `skkumate.last-chat.${userId}`;
+
+function readLastChat(userId: number) {
+  try {
+    return localStorage.getItem(lastChatKey(userId));
+  } catch {
+    return null;
+  }
+}
+
+function writeLastChat(userId: number, conversationId?: string) {
+  try {
+    const key = lastChatKey(userId);
+    if (conversationId) localStorage.setItem(key, conversationId);
+    else localStorage.removeItem(key);
+  } catch {
+    // The current selection still works if browser storage is unavailable.
+  }
+}
 
 type Tab = "chat" | "map" | "calendar";
 
@@ -63,6 +93,16 @@ function App() {
   const [calendarVisited, setCalendarVisited] = useState(
     activeTab === "calendar",
   );
+  const [campus, setCampus] = useCampus();
+  const [initialChat] = useState<ChatTab>(() => ({ id: crypto.randomUUID() }));
+  const [chatTabs, setChatTabs] = useState([initialChat]);
+  const [activeChatId, setActiveChatId] = useState(initialChat.id);
+  const chatInteracted = useRef(false);
+  const activeChat = chatTabs.find(({ id }) => id === activeChatId);
+  const newChatSelected =
+    activeTab === "chat" && chatTabs.some(({ id, title }) => id === activeChatId && !title);
+  const [mapMarkers, setMapMarkers] = useState<MapMarker[]>([]);
+  const [placeToOpen, setPlaceToOpen] = useState<{ id: string }>();
   const [mapVisited, setMapVisited] = useState(false);
   const [session, setSession] = useState<Session>();
   const [dialog, setDialog] = useState<
@@ -76,6 +116,48 @@ function App() {
   const [accountError, setAccountError] = useState("");
   const user = session?.user;
   const departmentId = user?.department_id;
+  const userId = user?.id;
+  const [historyErrorUser, setHistoryErrorUser] = useState<number>();
+  const [historyAttempt, setHistoryAttempt] = useState(0);
+
+  useEffect(() => {
+    if (userId === undefined) return;
+    const controller = new AbortController();
+    getChatConversations(controller.signal)
+      .then(({ items }) => {
+        if (controller.signal.aborted) return;
+        setHistoryErrorUser(undefined);
+        if (!chatInteracted.current) {
+          const lastId = readLastChat(userId);
+          if (lastId && items.some(({ id }) => id === lastId)) {
+            setActiveChatId(lastId);
+          }
+        }
+        setChatTabs((current) => {
+          const known = new Set(current.map(({ savedId }) => savedId));
+          return [
+            ...current,
+            ...items.filter(({ id }) => !known.has(id)).map(({ id, title }) => ({
+              id,
+              title: title || "이전 대화",
+              savedId: id,
+              savedBy: userId,
+              restoreId: id,
+            })),
+          ];
+        });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setHistoryErrorUser(userId);
+      });
+    return () => controller.abort();
+  }, [userId, historyAttempt]);
+
+  useEffect(() => {
+    if (userId !== undefined && activeChat?.savedBy === userId && activeChat.savedId) {
+      writeLastChat(userId, activeChat.savedId);
+    }
+  }, [userId, activeChat]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -107,10 +189,19 @@ function App() {
     return () => controller.abort();
   }, [departmentId]);
 
+  const clearChats = useCallback(() => {
+    chatInteracted.current = false;
+    const freshChat = { id: crypto.randomUUID() };
+    setChatTabs([freshChat]);
+    setActiveChatId(freshChat.id);
+    setHistoryErrorUser(undefined);
+  }, []);
+
   const requireLogin = useCallback(() => {
+    if (userId !== undefined) clearChats();
     setSession({ user: null, needs_onboarding: false });
     setDialog("login");
-  }, []);
+  }, [clearChats, userId]);
 
   async function signOut() {
     if (loggingOut) return;
@@ -118,6 +209,9 @@ function App() {
     setAccountError("");
     try {
       await logout();
+      setMapMarkers([]);
+      setPlaceToOpen(undefined);
+      clearChats();
       setSession({ user: null, needs_onboarding: false });
       setDialog(undefined);
       setActiveTab("chat");
@@ -130,6 +224,27 @@ function App() {
     } finally {
       setLoggingOut(false);
     }
+  }
+
+  function openChat(id: string) {
+    chatInteracted.current = true;
+    const chat = chatTabs.find((item) => item.id === id);
+    if (userId !== undefined && !chat?.title) {
+      writeLastChat(userId);
+    }
+    setActiveChatId(id);
+    setActiveTab("chat");
+  }
+
+  function startChat() {
+    const emptyChat = chatTabs.find(({ title }) => !title);
+    if (emptyChat) {
+      openChat(emptyChat.id);
+      return;
+    }
+    const chat = { id: crypto.randomUUID() };
+    setChatTabs((current) => [chat, ...current]);
+    openChat(chat.id);
   }
 
   useEffect(() => {
@@ -152,10 +267,11 @@ function App() {
             ? "일정 상세에서 다시 추가해 Google 계정 연결 상태를 확인해 주세요."
             : "";
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [chatMenuOpen, setChatMenuOpen] = useState(true);
 
   return (
     <div className="flex min-h-screen flex-col bg-white pt-16 max-[600px]:pt-[58px]">
-      <header className="fixed inset-x-0 top-0 z-30 flex h-16 items-center justify-between bg-white/90 px-[34px] backdrop-blur-sm max-[600px]:h-[58px] max-[600px]:px-[18px]">
+      <header className="fixed inset-x-0 top-0 z-30 flex h-16 items-center justify-between bg-white/90 px-[34px] shadow-[0_2px_8px_rgba(24,33,29,0.09)] backdrop-blur-sm max-[600px]:h-[58px] max-[600px]:px-[18px]">
         <a
           className="inline-flex items-center gap-[9px] text-[14px] font-[650] tracking-[0.035em] text-[#3a4541] no-underline"
           href="/"
@@ -217,7 +333,7 @@ function App() {
 
       <div className="flex min-h-[calc(100vh-64px)] flex-1 max-[600px]:min-h-[calc(100vh-58px)]">
         <aside
-          className={`shrink-0 bg-[#5b9982] bg-[radial-gradient(rgba(255,255,255,0.12)_0.65px,transparent_0.65px)] bg-size-[4px_4px] py-[18px] transition-[width,flex-basis] duration-[180ms] max-[600px]:w-[62px] max-[600px]:px-[7px] max-[600px]:py-3.5 ${isCollapsed ? "w-[68px] px-[9px]" : "w-[190px] px-3"}`}
+          className={`shrink-0 bg-[#5b9982] py-[18px] transition-[width,flex-basis] duration-[180ms] max-[600px]:w-[62px] max-[600px]:px-[7px] max-[600px]:py-3.5 ${isCollapsed ? "w-[68px] px-[9px]" : "w-[190px] px-3"}`}
           aria-label="주 메뉴"
         >
           <button
@@ -231,30 +347,97 @@ function App() {
           </button>
 
           <nav className="flex flex-col gap-[7px]">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                className={`flex min-h-[42px] w-full cursor-pointer items-center gap-3 overflow-hidden rounded-md border-0 text-left text-[13px] whitespace-nowrap transition-colors duration-[140ms] max-[600px]:justify-center max-[600px]:px-0 ${isCollapsed ? "justify-center px-0" : "px-3"} ${activeTab === tab.id ? "bg-white text-[#34443e] shadow-[0_2px_6px_rgba(22,56,44,0.12)]" : "bg-transparent text-white hover:bg-white/16"}`}
-                type="button"
-                aria-label={tab.label}
-                aria-current={activeTab === tab.id ? "page" : undefined}
-                title={isCollapsed ? tab.label : undefined}
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  if (tab.id === "calendar") setCalendarVisited(true);
-                  if (tab.id === "map") setMapVisited(true);
-                }}
-              >
-                <TabIcon tab={tab.id} />
-                <span
-                  className={
-                    isCollapsed ? "hidden" : "truncate max-[600px]:hidden"
-                  }
-                >
-                  {tab.label}
-                </span>
-              </button>
-            ))}
+            {tabs.map((tab) => {
+              const hasChatMenu = tab.id === "chat" && !isCollapsed;
+              return (
+                <Fragment key={tab.id}>
+                  <div className="relative">
+                    <button
+                      className={`flex min-h-[42px] w-full cursor-pointer items-center gap-3 overflow-hidden rounded-md border-0 text-left text-[13px] whitespace-nowrap transition-colors duration-[140ms] max-[600px]:justify-center max-[600px]:px-0 ${isCollapsed ? "justify-center px-0" : "px-3"} ${hasChatMenu ? "pr-9 max-[600px]:pr-5" : ""} ${activeTab === tab.id ? "bg-white text-[#34443e] shadow-[0_2px_6px_rgba(22,56,44,0.12)]" : "bg-transparent text-white hover:bg-white/16"}`}
+                      type="button"
+                      aria-label={tab.label}
+                      aria-current={activeTab === tab.id ? "page" : undefined}
+                      title={isCollapsed ? tab.label : undefined}
+                      onClick={() => {
+                        setActiveTab(tab.id);
+                        if (tab.id === "calendar") setCalendarVisited(true);
+                        if (tab.id === "map") setMapVisited(true);
+                      }}
+                    >
+                      <TabIcon tab={tab.id} />
+                      <span
+                        className={
+                          isCollapsed ? "hidden" : "truncate max-[600px]:hidden"
+                        }
+                      >
+                        {tab.label}
+                      </span>
+                    </button>
+                    {hasChatMenu && (
+                      <button
+                        type="button"
+                        aria-label={chatMenuOpen ? "채팅 목록 접기" : "채팅 목록 펼치기"}
+                        aria-expanded={chatMenuOpen}
+                        aria-controls="chat-sidebar-items"
+                        onClick={() => setChatMenuOpen((open) => !open)}
+                        className={`absolute top-1/2 right-1 flex h-8 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent max-[600px]:right-0 max-[600px]:w-5 ${activeTab === "chat" ? "text-[#34443e] hover:bg-black/8" : "text-white hover:bg-white/16"}`}
+                      >
+                        <ChevronDown
+                          className={`size-4 transition-transform ${chatMenuOpen ? "" : "-rotate-90"}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    )}
+                  </div>
+                  {hasChatMenu && (
+                    <div id="chat-sidebar-items" hidden={!chatMenuOpen} className={chatMenuOpen ? "grid gap-[7px]" : undefined}>
+                      <button
+                        type="button"
+                        onClick={startChat}
+                        aria-label="새 대화"
+                        aria-current={newChatSelected ? "true" : undefined}
+                        title="새 대화"
+                        className="ml-3 flex min-h-9 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-3 text-left text-xs font-semibold text-white hover:bg-white/16 aria-current:bg-white aria-current:text-[#453d36] max-[600px]:ml-0 max-[600px]:justify-center max-[600px]:px-0"
+                      >
+                        <Plus className="size-4 shrink-0" aria-hidden="true" />
+                        <span className="max-[600px]:hidden">새 대화</span>
+                      </button>
+                      {userId !== undefined && historyErrorUser === userId && (
+                        <button
+                          type="button"
+                          className="ml-3 cursor-pointer rounded-md border-0 bg-white/15 p-2 text-xs text-white"
+                          onClick={() => setHistoryAttempt((attempt) => attempt + 1)}
+                        >
+                          대화 목록 다시 불러오기
+                        </button>
+                      )}
+                      {chatTabs.some(({ title }) => title) && (
+                        <ul aria-label="열린 대화" className="m-0 ml-3 max-h-[40dvh] list-none space-y-1 overflow-y-auto p-0 max-[600px]:ml-0">
+                          {chatTabs.filter(({ title }) => title).map(({ id, title }) => {
+                            const selected = activeTab === "chat" && activeChatId === id;
+                            return (
+                              <li key={id}>
+                                <button
+                                  type="button"
+                                  onClick={() => openChat(id)}
+                                  aria-label={title}
+                                  aria-current={selected ? "true" : undefined}
+                                  title={title}
+                                  className={`flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md border-0 px-3 text-left text-xs max-[600px]:justify-center max-[600px]:px-0 ${selected ? "bg-white text-[#453d36]" : "bg-transparent text-white hover:bg-white/16"}`}
+                                >
+                                  <MessageSquare className="size-4 shrink-0" aria-hidden="true" />
+                                  <span className="truncate max-[600px]:hidden">{title}</span>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </Fragment>
+              );
+            })}
           </nav>
         </aside>
 
@@ -262,43 +445,82 @@ function App() {
           className="min-w-0 flex-1 bg-white"
           aria-label={`${tabs.find((tab) => tab.id === activeTab)?.label} 화면`}
         >
+          {chatTabs.map(({ id, restoreId }) => {
+            const visible = activeTab === "chat" && activeChatId === id;
+            return (
+              <div key={id} hidden={!visible}>
+                <ChatPanel
+                  campus={campus}
+                  onCampusChange={setCampus}
+                  visible={visible}
+                  savedConversationId={restoreId}
+                  onConversationSaved={(savedId) => {
+                    setChatTabs((current) => {
+                      const chat = current.find((item) => item.id === id);
+                      if (!chat) return current;
+                      return [
+                        { ...chat, savedId, savedBy: userId },
+                        ...current.filter((item) => item.id !== id && item.savedId !== savedId),
+                      ];
+                    });
+                  }}
+                  onFirstMessage={(text) => {
+                    chatInteracted.current = true;
+                    const title = text.replace(/\s+/g, " ");
+                    setChatTabs((current) =>
+                      current.map((chat) => chat.id === id ? { ...chat, title } : chat),
+                    );
+                  }}
+                  onOpenPlace={(place, results) => {
+                    setCampus(place.campus);
+                    setMapMarkers(results);
+                    setPlaceToOpen({ id: place.place_id });
+                    setMapVisited(true);
+                    setActiveTab("map");
+                  }}
+                />
+              </div>
+            );
+          })}
           {calendarVisited && (
             <div hidden={activeTab !== "calendar"}>
-              {!session && !calendarPreview && !restored ? (
-                <p
-                  className="my-3 rounded-md border border-solid border-calendar-border bg-white px-3 py-2.5 text-[0.84rem] text-[#252525]"
-                  role="status"
-                >
-                  로그인 상태를 확인하는 중입니다.
-                </p>
-              ) : (
-                <Suspense
-                  fallback={<p role="status">달력을 불러오는 중입니다.</p>}
-                >
-                  <CalendarPage
-                    defaultId={
-                      calendarPreview
-                        ? softwareDepartment.departmentId
-                        : (user?.department_id ?? null)
-                    }
-                    visible={activeTab === "calendar"}
-                    restored={restored}
-                    googleNotice={googleNotice}
-                    onLogin={requireLogin}
-                  />
-                </Suspense>
-              )}
+              <CalendarLayout>
+                {!session && !calendarPreview && !restored ? (
+                  <LoadingIndicator label="로그인 상태를 확인하는 중" className="absolute inset-0" />
+                ) : (
+                  <Suspense
+                    fallback={<LoadingIndicator label="달력을 불러오는 중" className="absolute inset-0" />}
+                  >
+                    <CalendarPage
+                      defaultId={
+                        calendarPreview
+                          ? softwareDepartment.departmentId
+                          : (user?.department_id ?? null)
+                      }
+                      visible={activeTab === "calendar"}
+                      restored={restored}
+                      googleNotice={googleNotice}
+                      onLogin={requireLogin}
+                    />
+                  </Suspense>
+                )}
+              </CalendarLayout>
             </div>
           )}
           {mapVisited && (
             <div hidden={activeTab !== "map"}>
               <Suspense
-                fallback={<p role="status">지도를 불러오는 중입니다.</p>}
+                fallback={<LoadingIndicator label="지도를 불러오는 중" className={pageLoading} />}
               >
                 <MapDevHarness
                   visible={activeTab === "map"}
+                  campus={campus}
+                  onCampusChange={setCampus}
                   userId={user?.id ?? null}
                   onRequireLogin={requireLogin}
+                  mapMarkers={mapMarkers}
+                  onMapMarkersChange={setMapMarkers}
+                  placeToOpen={placeToOpen}
                 />
               </Suspense>
             </div>
