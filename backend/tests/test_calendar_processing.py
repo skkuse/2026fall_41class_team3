@@ -111,6 +111,37 @@ def test_no_candidates_skips_verification_and_images(pipeline):
     repository.save_event_changes.assert_not_called()
 
 
+def test_program_representative_preserves_only_main_period_and_other_deadlines(pipeline):
+    run, agent, repository = pipeline
+    body = "2026년 URP 신청은 11/25~12/2, 교수 승인은 12/5까지, 납부는 12/9~12/11, 운영은 12/21~1/30이다."
+    summary = "URP 학생 신청 안내. 지도교수 승인 12/5까지, 수강료 납부 12/9~12/11, 실제 운영 12/21~1/30."
+    representative = candidate(event_title="URP 학생 신청", kind="학사일정", start_at="2026-11-25",
+                               end_at="2026-12-02", isAllDay=True, summary=summary)
+    agent.extract.return_value = extracted(representative)
+    result = run.process(notice(title="2026년 동계 연구학점제 신청 안내", content=body))
+    assert result["savedCount"] == 1
+    agent.verify.assert_called_once_with(agent.extract.call_args.args[0], [representative])
+    saved, = repository.save_event_changes.call_args.args[0]
+    assert saved["start_at"] == "2026-11-24T15:00:00Z"
+    assert saved["end_at"] == "2026-12-02T15:00:00Z"
+    assert saved["summary"] == summary  # 부수 절차 때문에 기간을 늘리거나 후보를 다시 만들지 않는다.
+
+
+def test_representative_can_follow_rejected_stage_and_independent_programs_remain(pipeline):
+    run, agent, repository = pipeline
+    repository.save_event_changes.return_value = [123, 124]
+    approval = candidate(event_title="URP 지도교수 승인", kind="학사일정")
+    main = candidate(event_title="URP 학생 신청", kind="학사일정", summary="신청 안내. 지도교수 승인 12/5까지.")
+    independent = candidate(event_title="학과 진로 설명회", start_at="2026-12-04T14:00:00+09:00",
+                            end_at="2026-12-04T16:00:00+09:00")
+    agent.extract.return_value = extracted(approval, main, independent)
+    agent.verify.return_value = {"results": [checked(0, False), checked(1), checked(2)]}
+    result = run.process(notice(content="2026년 URP 신청 안내 및 별개 프로그램인 학과 진로 설명회 일정"))
+    assert result["savedCount"] == 2 and result["excludedCount"] == 1
+    saved = repository.save_event_changes.call_args.args[0]
+    assert [e["event_title"] for e in saved] == ["URP 학생 신청", "학과 진로 설명회"]
+
+
 def test_partial_candidates_and_duplicates(pipeline):
     run, agent, repository = pipeline
     agent.extract.return_value = extracted(candidate(), candidate(), candidate(), candidate(start_at="invalid"))
