@@ -4,3 +4,6 @@ cryptography>=43
 pytest>=8
 python-dotenv>=1.0
 requests>=2.31
+chromadb>=1.0,<2
+langchain-openai>=1.0,<2
+langchain>=1.0,<2

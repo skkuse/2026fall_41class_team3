@@ -1,35 +1,48 @@
-"""캘린더 파트 DB 함수 초안 (공유 Docs '캘린더 api 및 tool 정리(정우진)' 2.5·3.7절, 6.1·6.2절 기준).
+"""캘린더 조회·저장. 일정은 UTC ISO 8601로 저장하고 종료값은 배타적이다.
 
-캘린더 파트가 보고 바로 쓰거나 피드백 주면 고친다. 함수 이름은 명세서 이름을 따랐다.
-
-일정 시각 형식 (제안): 학교 일정이라 **한국 시간(KST) 그대로** 저장한다. 다른 테이블의 UTC 규칙과 다르다.
-    종일 일정  'YYYY-MM-DD'          시간 있는 일정  'YYYY-MM-DDTHH:MM'
-    end_at은 그 순간을 포함하지 않는다 (명세 4.5.2: 종료 시각을 모르면 다음 날 00:00).
-이 형식이면 문자열 비교로 월 범위를 거를 수 있다.
+기존 날짜·시간대 없는 KST 입력도 읽고 쓸 수 있다. 새 저장값은 UTC로 정규화한다.
+후보 검증·종료값 보정과 공지 단위 중복 확인은 호출하는 Service가 담당한다.
 """
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import case, delete, func, insert, select
 
 from .engine import session_scope
 from .models import (CalendarExport, Department, Faculty, GoogleConnection, Schedule, ScheduleProcessing,
                      t_schedule_department)
-from .notices import last_successful_sync_at
 from .util import decrypt_text, encrypt_text, from_dt, now
 
-_TIME_RE = re.compile(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?")
-DEFAULT_KIND = "학과 행사"
+KST = timezone(timedelta(hours=9))
+_TIME_RE = re.compile(
+    r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})?)?"
+)
+KINDS = {"학사일정", "학과 행사", "공지 마감"}
+
+
+def _utc_time(value: str) -> str:
+    if not isinstance(value, str) or not _TIME_RE.fullmatch(value):
+        raise ValueError("일정 시각은 ISO 8601 형식이어야 합니다.")
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=KST)
+    return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _utc_julian(column):
+    # 초기 DB의 날짜·KST 시각도 UTC 데이터와 같은 경계로 조회한다.
+    naive = func.length(column).in_((10, 16, 19))
+    return case((naive, func.julianday(column, "-9 hours")), else_=func.julianday(column))
 
 
 # ---------- 조회 (명세 2.5, 6.1) ----------
 
 def get_all_faculties_with_departments() -> list[dict]:
-    """GET /api/departments 용. [{id, name, departments: [{id, name}]}], 학부 id 순."""
+    """상위 분류·선택 단위를 이름순, 동명일 때 ID순으로 묶는다."""
     with session_scope() as s:
         rows = s.execute(select(Faculty.faculty_id, Faculty.name, Department.dept_id, Department.name)
                          .outerjoin(Department, Department.faculty_id == Faculty.faculty_id)
-                         .order_by(Faculty.faculty_id, Department.dept_id)).all()
+                         .order_by(Faculty.name, Faculty.faculty_id, Department.name, Department.dept_id)).all()
     out: dict[int, dict] = {}
     for fid, fname, did, dname in rows:
         f = out.setdefault(fid, {"id": fid, "name": fname, "departments": []})
@@ -39,27 +52,33 @@ def get_all_faculties_with_departments() -> list[dict]:
 
 
 def _event(e: Schedule) -> dict:
-    """명세 6.1 events 항목과 같은 이름(snake_case). camelCase 변환은 API 쪽에서."""
+    """DB 필드를 전달한다. 기존 ID별 조회 호출용 별칭도 유지한다."""
     return {"event_id": e.schedule_id,
             "image_urls": [e.image_path] if e.image_path else [],   # 경로 -> URL 변환은 API 쪽
             "title": e.event_title or e.notice_title,
-            "start_at": e.start_at, "end_at": e.end_at, "is_all_day": bool(e.all_day),
+            "event_title": e.event_title, "organizer": e.organizer, "image_path": e.image_path,
+            "start_at": _utc_time(e.start_at),
+            "end_at": _utc_time(e.end_at) if e.end_at else None, "is_all_day": bool(e.all_day),
             "location": e.place, "organization": e.organizer, "summary": e.description,
             "source_url": e.source_url,
             "created_at": None, "updated_at": None,                   # 11/18 요청으로 열 삭제 -> 필요하면 다시 추가
             "notice_title": e.notice_title, "kind": e.kind, "target_audience": e.target_audience}
 
 
-def _month_window(month: str, around: int) -> tuple[str, str]:
-    """'2026-11', around=2 -> ('2026-09-01', '2027-02-01'). 끝은 포함하지 않음."""
+def month_window(month: str, around: int = 2) -> tuple[str, str]:
+    """한국 기준 월 범위의 UTC 시작·배타적 종료값."""
+    if not isinstance(month, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}", month):
+        raise ValueError("month는 YYYY-MM 형식이어야 합니다.")
     y, m = map(int, month.split("-"))
+    date(y, m, 1)
     def add(k):
         t = y * 12 + (m - 1) + k
-        return date(t // 12, t % 12 + 1, 1).isoformat()
+        return _utc_time(date(t // 12, t % 12 + 1, 1).isoformat())
     return add(-around), add(around + 1)
 
 
-def get_department_events(department_id: int, month: str | None = None, months_around: int = 2) -> list[dict]:
+def get_department_events(department_id: int, month: str | None = None, months_around: int = 2,
+                          *, range_start: str | None = None, range_end: str | None = None) -> list[dict]:
     """학과에 연결된 활성 일정, 시작 시각 순.
 
     month('YYYY-MM')를 주면 그 달 앞뒤 months_around개월과 기간이 겹치는 일정만 (명세 6.1).
@@ -67,14 +86,27 @@ def get_department_events(department_id: int, month: str | None = None, months_a
     """
     q = (select(Schedule).join(t_schedule_department, t_schedule_department.c.schedule_id == Schedule.schedule_id)
          .where(t_schedule_department.c.dept_id == department_id, Schedule.is_active == 1))
-    if month:
-        lo, hi = _month_window(month, months_around)
-        q = q.where(Schedule.start_at < hi, func.coalesce(Schedule.end_at, Schedule.start_at) >= lo)
+    if month is not None:
+        if range_start is not None or range_end is not None:
+            raise ValueError("month와 명시적인 조회 경계를 함께 사용할 수 없습니다.")
+        range_start, range_end = month_window(month, months_around)
+    if range_start is not None or range_end is not None:
+        if range_start is None or range_end is None:
+            raise ValueError("조회 시작·종료 경계가 모두 필요합니다.")
+        lo, hi = _utc_time(range_start), _utc_time(range_end)
+        if datetime.fromisoformat(lo) >= datetime.fromisoformat(hi):
+            raise ValueError("조회 종료는 시작보다 뒤여야 합니다.")
+        start, end = _utc_julian(Schedule.start_at), _utc_julian(Schedule.end_at)
+        # 기존 DB의 종료값 없는 일정은 시작 시점이 범위 안일 때 조회한다.
+        q = q.where(start < func.julianday(hi),
+                    case((Schedule.end_at.is_(None), start >= func.julianday(lo)),
+                         else_=end > func.julianday(lo)))
     with session_scope() as s:
-        return [_event(e) for e in s.scalars(q.order_by(Schedule.start_at, Schedule.schedule_id))]
+        return [_event(e) for e in s.scalars(q.order_by(_utc_julian(Schedule.start_at), Schedule.schedule_id))]
 
 
-def get_department_calendar(department_id: int, month: str | None = None) -> dict | None:
+def get_department_calendar(department_id: int, month: str | None = None,
+                            *, range_start: str | None = None, range_end: str | None = None) -> dict | None:
     """GET /api/departments/{id}/events 응답 한 벌. 없는 학과면 None (API는 404)."""
     with session_scope() as s:
         d = s.get(Department, department_id)
@@ -82,8 +114,8 @@ def get_department_calendar(department_id: int, month: str | None = None) -> dic
             return None
         name = d.name
     return {"department_id": department_id, "department_name": name,
-            "events": get_department_events(department_id, month),
-            "last_successful_sync_at": last_successful_sync_at(department_id)}
+            "events": get_department_events(department_id, month,
+                                           range_start=range_start, range_end=range_end)}
 
 
 def get_events_by_ids(event_ids: list[int]) -> list[dict]:
@@ -101,53 +133,46 @@ def find_events_by_notice(board_id: int, notice_id: str) -> list[dict]:
             Schedule.board_id == int(board_id), Schedule.notice_id == str(notice_id)))]
 
 
-def _check_time(v: str | None, field: str) -> None:
-    if v is not None and not _TIME_RE.fullmatch(v):
-        raise ValueError(f"{field} 형식은 'YYYY-MM-DD' 또는 'YYYY-MM-DDTHH:MM' (받은 값: {v!r})")
+def has_saved_notice(board_id: int, notice_id: str) -> bool:
+    """단일 Worker의 agent 호출 전에 저장된 공지인지 확인한다."""
+    with session_scope() as s:
+        return s.scalar(select(Schedule.schedule_id).where(
+            Schedule.board_id == int(board_id), Schedule.notice_id == str(notice_id)).limit(1)) is not None
 
 
-def save_event_changes(events: list[dict], department_id: int | list[int]) -> list[dict]:
+def save_event_changes(events: list[dict], department_ids: int | list[int]) -> list[int]:
     """검증된 일정을 저장하고 학과에 연결한다. 한 트랜잭션, 실패하면 전부 롤백.
 
     events 항목 (LLM 출력 + 크롤러 원본을 합친 것, 명세 4.4.3):
         board_id, notice_id, notice_title, source_url        크롤러 원본 (필수: notice_title, board_id는 board 테이블의 id)
         start_at(필수), end_at, is_all_day, organizer, summary, location, event_title
-        kind ('학사일정'|'학과 행사'|'공지 마감', 없으면 '학과 행사'), image_path, target_audience
-    같은 공지·같은 시작/종료·같은 제목의 일정이 이미 있으면 KEEP (학과 연결만 추가).
-    반환: [{"action": "CREATE"|"KEEP", "event_id": int}] (입력 순서)
+        kind ('학사일정'|'학과 행사'|'공지 마감'), image_path, target_audience
+    중복 판단과 종료값 보정은 Service에서 완료한다. 입력 순서대로 생성된 schedule_id를 반환한다.
     """
-    dept_ids = [department_id] if isinstance(department_id, int) else list(department_id)
+    dept_ids = [department_ids] if isinstance(department_ids, int) else list(dict.fromkeys(department_ids))
+    if not dept_ids:
+        raise ValueError("대상 학과 ID가 필요합니다.")
     out = []
     with session_scope() as s:
         for ev in events:
-            _check_time(ev["start_at"], "start_at")
-            _check_time(ev.get("end_at"), "end_at")
-            board = None if ev.get("board_id") is None else int(ev["board_id"])
-            notice = None if ev.get("notice_id") is None else str(ev["notice_id"])
-            same = s.scalar(select(Schedule).where(
-                Schedule.board_id.is_(board) if board is None else Schedule.board_id == board,
-                Schedule.notice_id.is_(notice) if notice is None else Schedule.notice_id == notice,
-                Schedule.start_at == ev["start_at"],
-                Schedule.end_at.is_(None) if ev.get("end_at") is None else Schedule.end_at == ev["end_at"],
-                func.coalesce(Schedule.event_title, "") == (ev.get("event_title") or "")))
-            if same is not None:
-                e, action = same, "KEEP"
-            else:
-                e = Schedule(notice_title=ev["notice_title"], event_title=ev.get("event_title"),
-                             description=ev.get("summary"), start_at=ev["start_at"], end_at=ev.get("end_at"),
+            start = _utc_time(ev["start_at"])
+            end = _utc_time(ev["end_at"]) if ev.get("end_at") else None
+            if end is not None and datetime.fromisoformat(end) <= datetime.fromisoformat(start):
+                raise ValueError("종료 시각은 시작 시각보다 뒤여야 합니다.")
+            if not ev.get("event_title") or ev.get("kind") not in KINDS:
+                raise ValueError("일정 제목과 유효한 kind가 필요합니다.")
+            e = Schedule(notice_title=ev["notice_title"], event_title=ev["event_title"],
+                             description=ev.get("summary"), start_at=start, end_at=end,
                              all_day=int(bool(ev.get("is_all_day"))), place=ev.get("location"),
                              organizer=ev.get("organizer"), target_audience=ev.get("target_audience"),
-                             kind=ev.get("kind") or DEFAULT_KIND, source_url=ev.get("source_url"),
-                             image_path=ev.get("image_path"), board_id=board, notice_id=notice)
-                s.add(e)
-                s.flush()
-                action = "CREATE"
-            linked = set(s.scalars(select(t_schedule_department.c.dept_id)
-                                   .where(t_schedule_department.c.schedule_id == e.schedule_id)))
-            new = [d for d in dict.fromkeys(dept_ids) if d not in linked]
-            if new:
-                s.execute(insert(t_schedule_department), [{"schedule_id": e.schedule_id, "dept_id": d} for d in new])
-            out.append({"action": action, "event_id": e.schedule_id})
+                             kind=ev["kind"], source_url=ev.get("source_url"),
+                             image_path=ev.get("image_path"), board_id=int(ev["board_id"]),
+                             notice_id=str(ev["notice_id"]))
+            s.add(e)
+            s.flush()
+            s.execute(insert(t_schedule_department),
+                      [{"schedule_id": e.schedule_id, "dept_id": d} for d in dept_ids])
+            out.append(e.schedule_id)
     return out
 
 

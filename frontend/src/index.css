@@ -3,6 +3,15 @@
 @import "tailwindcss/utilities.css" layer(utilities);
 @import "tw-animate-css";
 
+@font-face {
+  font-family: "Pretendard Chat";
+  src: url("pretendard/dist/web/static/woff2/Pretendard-Regular.woff2")
+    format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
 @theme {
   --color-icon-hover: #eeeeee;
   --color-calendar-border: #e3e5e4;
@@ -12,6 +21,8 @@
   --color-background: #fff;
   --color-foreground: #24332d;
   --color-primary: #236b55;
+  --color-chat-accent: #4d826d;
+  --color-chat-accent-hover: #3e6e5a;
   --color-primary-foreground: #fff;
   --color-secondary: #eef4f1;
   --color-secondary-foreground: #24332d;
