@@ -16,6 +16,7 @@ import {
   Info,
   MessageSquare,
   Plus,
+  Pencil,
   Trash2,
   UserRoundCog,
 } from "lucide-react";
@@ -28,6 +29,7 @@ import {
   deleteChatConversation,
   getChatConversations,
   isConversationNotFound,
+  renameChatConversation
 } from "./chat/api";
 import ChatPanel, { type ChatMessage } from "./chat/ChatPanel";
 import type { MapChatRequest } from "./map/dev/MapDevHarness";
@@ -118,6 +120,9 @@ function App() {
   const [initialChat] = useState<ChatTab>(() => ({ id: crypto.randomUUID() }));
   const [chatTabs, setChatTabs] = useState([initialChat]);
   const [chatToDelete, setChatToDelete] = useState<ChatTab>();
+  const [renamingId, setRenamingId] = useState<string>();
+  const [renameValue, setRenameValue] = useState("");
+  const [renameError, setRenameError] = useState("");
   const [deletingChat, setDeletingChat] = useState(false);
   const [deleteChatError, setDeleteChatError] = useState("");
   const [activeChatId, setActiveChatId] = useState(initialChat.id);
@@ -280,6 +285,25 @@ function App() {
     setChatTabs((current) => [chat, ...current]);
     openChat(chat.id);
   }
+
+  async function commitRename(chat: ChatTab) {
+  const title = renameValue.trim();
+  setRenamingId(undefined);
+  if (!title || title === chat.title || !chat.savedId) return;
+  try {
+    const saved = await renameChatConversation(chat.savedId, title);
+    setChatTabs((current) =>
+      current.map((item) =>
+        item.id === chat.id ? { ...item, title: saved.title } : item,
+      ),
+    );
+    setRenameError("");
+  } catch (error) {
+    setRenameError(
+      error instanceof ApiError ? error.message : "제목을 바꾸지 못했어요.",
+    );
+  }
+}
 
   async function confirmChatDeletion() {
     if (!chatToDelete || deletingChat) return;
@@ -497,23 +521,52 @@ function App() {
                                 activeTab === "chat" && activeChatId === id;
                               return (
                                 <li key={id} className="group relative">
-                                  <button
-                                    type="button"
-                                    onClick={() => openChat(id)}
-                                    aria-label={title}
-                                    aria-current={selected ? "true" : undefined}
-                                    title={title}
-                                    className={`flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md border-0 pr-9 pl-3 text-left text-[13px] font-medium max-[600px]:justify-start max-[600px]:px-1.5 ${selected ? "bg-white text-[#453d36]" : "bg-transparent text-white hover:bg-white/16"}`}
-                                  >
-                                    <MessageSquare
-                                      className={`size-3.5 shrink-0 opacity-55 ${selected ? brandIconColor : inactiveSidebarIconColor}`}
-                                      strokeWidth={2.25}
-                                      aria-hidden="true"
+                                  {renamingId === id ? (
+                                    <input
+                                      autoFocus
+                                      value={renameValue}
+                                      maxLength={100}
+                                      aria-label="대화 제목"
+                                      onChange={(e) => setRenameValue(e.target.value)}
+                                      onBlur={() => commitRename(chat)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") e.currentTarget.blur();
+                                        if (e.key === "Escape") setRenamingId(undefined);
+                                      }}
+                                      className="min-h-9 w-full rounded-md border-0 bg-white px-3 text-[13px] text-[#453d36]"
                                     />
-                                    <span className="truncate max-[600px]:hidden">
-                                      {title}
-                                    </span>
-                                  </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => openChat(id)}
+                                      aria-label={title}
+                                      aria-current={selected ? "true" : undefined}
+                                      title={title}
+                                      className={`flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md border-0 pr-16 pl-3 text-left text-[13px] font-medium max-[600px]:justify-start max-[600px]:px-1.5 ${selected ? "bg-white text-[#453d36]" : "bg-transparent text-white hover:bg-white/16"}`}
+                                    >
+                                      <MessageSquare
+                                        className={`size-3.5 shrink-0 opacity-55 ${selected ? brandIconColor : inactiveSidebarIconColor}`}
+                                        strokeWidth={2.25}
+                                        aria-hidden="true"
+                                      />
+                                      <span className="truncate max-[600px]:hidden">{title}</span>
+                                    </button>
+                                  )}
+                                  {chat.savedBy !== undefined && renamingId !== id && (
+                                    <button
+                                      type="button"
+                                      aria-label={`${title} 제목 수정`}
+                                      disabled={sending}
+                                      onClick={() => {
+                                        setRenameError("");
+                                        setRenameValue(title ?? "");
+                                        setRenamingId(id);
+                                      }}
+                                      className={`pointer-events-none absolute top-1/2 right-8 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md border-0 bg-transparent opacity-0 transition-opacity hover:bg-black/10 focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 disabled:invisible [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 max-[600px]:hidden ${selected ? brandIconColor : inactiveSidebarIconColor}`}
+                                    >
+                                      <Pencil className="size-4" aria-hidden="true" />
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     aria-label={`${title} 대화 삭제`}
@@ -524,10 +577,7 @@ function App() {
                                     }}
                                     className={`pointer-events-none absolute top-1/2 right-1 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md border-0 bg-transparent opacity-0 transition-opacity hover:bg-black/10 focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 disabled:invisible [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 max-[600px]:right-0 max-[600px]:w-5 ${selected ? brandIconColor : inactiveSidebarIconColor}`}
                                   >
-                                    <Trash2
-                                      className="size-4"
-                                      aria-hidden="true"
-                                    />
+                                    <Trash2 className="size-4" aria-hidden="true" />
                                   </button>
                                 </li>
                               );

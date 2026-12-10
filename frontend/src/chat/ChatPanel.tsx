@@ -80,10 +80,10 @@ export default function ChatPanel({
       return;
     const controller = new AbortController();
     getChatMessages(savedConversationId, controller.signal)
-      .then(({ items }) => {
+      .then(({ messages }) => {
         if (controller.signal.aborted) return;
         setMessages(
-          items.map((item) => ({
+          messages.map((item) => ({
             id: String(item.id),
             role: item.role,
             text: item.content,

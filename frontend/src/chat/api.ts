@@ -27,18 +27,18 @@ type SavedMessage = {
 };
 
 export const getChatConversations = (signal: AbortSignal) =>
-  request<{ items: SavedConversation[] }>("/api/chat/conversations", {
+  request<{ items: SavedConversation[] }>("/api/conversations", {
     signal,
   });
 
 export const getChatMessages = (id: string, signal: AbortSignal) =>
-  request<{ items: SavedMessage[] }>(
-    `/api/chat/conversations/${encodeURIComponent(id)}/messages`,
+  request<{ messages: SavedMessage[] }>(
+    `/api/conversations/${encodeURIComponent(id)}/messages`,
     { signal },
   );
 
 export const deleteChatConversation = (id: string) =>
-  request<void>(`/api/chat/conversations/${encodeURIComponent(id)}`, {
+  request<void>(`/api/conversations/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
 
@@ -63,3 +63,13 @@ export function chatErrorMessage(error: unknown): string {
     return "대화를 찾지 못해 새 대화로 바꿨어요. 다시 보내 주세요.";
   return `${error.message} (${error.status} ${error.body.code ?? ""})`.trim();
 }
+
+export const renameChatConversation = (id: string, title: string) =>
+  request<{ id: string; title: string }>(
+    `/api/conversations/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+      headers: { "Content-Type": "application/json" },
+    },
+  );

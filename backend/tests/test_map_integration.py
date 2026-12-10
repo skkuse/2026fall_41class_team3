@@ -4,7 +4,6 @@
 - 좋아요 API 로 저장한 결과가 장소 검색 결과(좋아요 수, 내 좋아요, 정렬)에 반영되는가
 - 사용자별로 분리되는가
 - DB 규칙(CASCADE, CHECK)이 실제로 지켜지는가
-SQLAlchemy 가 없으면 전체를 건너뛴다
 """
 import base64
 import os
