@@ -1,23 +1,40 @@
 // 임시 개발용 화면. 총괄 FE의 App 상태(campus, mapMarkers, 메시지)와 ChatPanel이
 // 들어오기 전까지 그 역할을 대신한다. 총괄과 연결하면 이 폴더를 지운다 (계획 6절 5단계).
-import { useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import type { ChatMessage } from "../../chat/ChatPanel";
 import { applyMapArtifacts } from "../artifacts";
-import { useCampus } from "../campus";
 import MapChatView from "../MapChatView";
 import { mockPresets } from "../mockArtifacts";
-import type { LatLng, MapMarker } from "../types";
+import type { CampusId, LatLng, MapMarker } from "../types";
 import DevChatPanel, { type DevChatMessage } from "./DevChatPanel";
 import {
   chatErrorMessage,
-  describeArtifacts,
   isConversationNotFound,
   postChat,
-} from "./devChatApi";
+} from "../../chat/api";
+
+export type MapChatRequest = {
+  conversationId: string;
+  messages: ChatMessage[];
+};
 
 type MapDevHarnessProps = {
   visible: boolean;
+  campus: CampusId;
+  onCampusChange: (campus: CampusId) => void;
   userId: number | null;
+  mapMarkers: MapMarker[];
+  onMapMarkersChange: Dispatch<SetStateAction<MapMarker[]>>;
+  placeToOpen?: { id: string };
+  chatRequest?: MapChatRequest;
   onRequireLogin: () => void;
+  onConversationSaved: (id: string, messages: ChatMessage[]) => void;
 };
 
 const devButton =
@@ -25,16 +42,41 @@ const devButton =
 
 export default function MapDevHarness({
   visible,
+  campus,
+  onCampusChange,
   userId,
   onRequireLogin,
+  onConversationSaved,
+  mapMarkers,
+  onMapMarkersChange: setMapMarkers,
+  placeToOpen,
+  chatRequest,
 }: MapDevHarnessProps) {
-  const [campus, setCampus] = useCampus();
-  const [mapMarkers, setMapMarkers] = useState<MapMarker[]>([]);
   const [lastMock, setLastMock] = useState("");
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<DevChatMessage[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(
+    chatRequest?.conversationId ?? null,
+  );
+  const [messages, setMessages] = useState<DevChatMessage[]>(
+    chatRequest?.messages ?? [],
+  );
   const [sending, setSending] = useState(false);
   const [owner, setOwner] = useState(userId);
+  const [openedChat, setOpenedChat] = useState(chatRequest);
+  const currentRequest = useRef(chatRequest);
+
+  if (openedChat !== chatRequest) {
+    setOpenedChat(chatRequest);
+    if (chatRequest) {
+      setConversationId(chatRequest.conversationId);
+      setMessages(chatRequest.messages);
+    }
+  }
+
+  const account = useRef(userId);
+  useEffect(() => {
+    account.current = userId;
+    currentRequest.current = chatRequest;
+  }, [userId, chatRequest]);
 
   function resetConversation() {
     setConversationId(null);
@@ -47,23 +89,23 @@ export default function MapDevHarness({
   // 비로그인으로 대화하다 로그인한 경우는 그대로 둔다.
   if (owner !== userId) {
     setOwner(userId);
-    if (owner !== null) resetConversation();
+    if (owner !== null) {
+      setConversationId(null);
+      setMessages([]);
+    }
   }
 
   // 총괄의 handleSendMessage 역할. 지도 탭에서 보내므로 location이 붙어 온다.
   async function handleSendMessage(message: string, location?: LatLng) {
     const sentCampus = campus; // 응답 전에 토글이 바뀌어도 보낸 캠퍼스로 기록
     setSending(true);
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        role: "user",
-        text: message,
-        campus: sentCampus,
-        location,
-      },
-    ]);
+    const question: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: "user",
+      text: message,
+      at: new Date(),
+    };
+    setMessages((prev) => [...prev, question]);
     try {
       const data = await postChat({
         message,
@@ -71,20 +113,36 @@ export default function MapDevHarness({
         ...(location ? { location } : {}),
         ...(conversationId ? { conversation_id: conversationId } : {}),
       });
+      if (account.current !== userId) {
+        if (userId === null)
+          setMessages((prev) => prev.filter(({ id }) => id !== question.id));
+        return;
+      }
+      const answer: ChatMessage = {
+        id: crypto.randomUUID(),
+        role: "agent",
+        text: data.reply,
+        at: new Date(),
+        places: applyMapArtifacts([], data.artifacts, sentCampus),
+      };
+      onConversationSaved(data.conversation_id, [question, answer]);
+      if (
+        currentRequest.current !== chatRequest &&
+        currentRequest.current?.conversationId !== data.conversation_id
+      )
+        return;
       setConversationId(data.conversation_id);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          role: "agent",
-          text: data.reply,
-          artifacts: describeArtifacts(data.artifacts),
-        },
-      ]);
+      setMessages((prev) =>
+        prev.some(({ id }) => id === question.id)
+          ? [...prev, answer]
+          : [...prev, question, answer],
+      );
       setMapMarkers((prev) =>
         applyMapArtifacts(prev, data.artifacts, sentCampus),
       );
     } catch (error) {
+      if (account.current !== userId || currentRequest.current !== chatRequest)
+        return;
       if (isConversationNotFound(error)) setConversationId(null);
       setMessages((prev) => [
         ...prev,
@@ -103,8 +161,9 @@ export default function MapDevHarness({
     <MapChatView
       visible={visible}
       campus={campus}
-      onCampusChange={setCampus}
+      onCampusChange={onCampusChange}
       mapMarkers={mapMarkers}
+      placeToOpen={placeToOpen}
       onMapMarkersChange={setMapMarkers}
       userId={userId}
       onRequireLogin={onRequireLogin}
@@ -116,9 +175,9 @@ export default function MapDevHarness({
           </p>
         ) : (
           <DevChatPanel
+            key={chatRequest?.conversationId}
             messages={messages}
             sending={sending}
-            conversationId={conversationId}
             send={send}
             onNewConversation={resetConversation}
             tools={

@@ -7,6 +7,7 @@ import {
   useState,
   type Ref,
 } from "react";
+import LoadingIndicator from "../components/LoadingIndicator";
 import { Button } from "../components/ui/button";
 import { getCampus } from "./campus";
 import DistanceLine from "./DistanceLine";
@@ -30,6 +31,7 @@ type MapContainerProps = {
   visible: boolean;
   campus: CampusId;
   markers: MapMarker[];
+  placeToOpen?: { id: string };
   /** 오른쪽 채팅 패널이 열려 있으면 "결과 전체 보기" 때 그만큼 비운다. */
   chatOpen: boolean;
   like: PlaceLikes;
@@ -59,11 +61,13 @@ export default function MapContainer({
   visible,
   campus,
   markers,
+  placeToOpen,
   chatOpen,
   like,
   myLikes,
 }: MapContainerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const openedPlaceRequest = useRef<typeof placeToOpen>(undefined);
   const circleRef = useRef<kakao.maps.Circle | null>(null);
   const campusRef = useRef(campus);
   const [map, setMap] = useState<kakao.maps.Map | null>(null);
@@ -202,6 +206,20 @@ export default function MapContainer({
     if (map && visible) keepCenterRelayout(map);
   }, [map, visible]);
 
+  useEffect(() => {
+    if (!map || !visible || !placeToOpen || openedPlaceRequest.current === placeToOpen) return;
+    const place = visibleMarkers.find(({ place_id }) => place_id === placeToOpen.id);
+    if (!place) return;
+
+    const frame = requestAnimationFrame(() => {
+      openedPlaceRequest.current = placeToOpen;
+      selectPlace(place.place_id, place);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [map, visible, placeToOpen, visibleMarkers, selectPlace]);
+
   // 사이드바 접기, 창 크기 변화에도 빈칸이 생기지 않게 한다.
   useEffect(() => {
     const container = containerRef.current;
@@ -297,12 +315,7 @@ export default function MapContainer({
         />
       )}
       {!map && !loadError && (
-        <p
-          className="absolute top-1/2 left-1/2 m-0 -translate-1/2 rounded-md border border-solid border-calendar-border bg-white px-3 py-2.5 text-[0.84rem] text-[#252525]"
-          role="status"
-        >
-          지도를 불러오는 중입니다.
-        </p>
+        <LoadingIndicator label="지도를 불러오는 중" className="pointer-events-none absolute inset-0" />
       )}
       {loadError && (
         <div

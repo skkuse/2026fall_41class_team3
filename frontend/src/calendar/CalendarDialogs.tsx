@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import LoadingIndicator from "../components/LoadingIndicator";
 import { Button } from "../components/ui/button";
 import { AppModal } from "../components/AppModal";
 import { NativeSelect } from "../components/ui/native-select";
@@ -72,7 +73,7 @@ export function DepartmentSelector({
       onClose={onClose}
     >
       {status === "loading" && (
-        <p role="status">학과 목록을 불러오는 중입니다.</p>
+        <LoadingIndicator label="학과 목록을 불러오는 중" className="min-h-32" />
       )}
       {status === "error" && (
         <p role="alert">
