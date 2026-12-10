@@ -242,5 +242,6 @@ DB 적재 스크립트 테스트는 최신 DB 변경을 포함한 통합 브랜�
 `npm.cmd run lint`도 통과했다. 기존 DB 복사본으로 학과 선택·일정 상세·대표 이미지 로딩을 확인했으며,
 월 이동 중 추가 조회 없이 보유 범위 밖 안내가 표시됐다. 원본 DB와 실제 외부 API는 변경하지 않았다.
 
-Google Calendar는 별도 `feat/google-calendar` 브랜치에서 구현한다. 해당 브랜치의 전체 백엔드 검증은
-566개 통과·2개 건너뜀이며, [Google 연동 안내](../google_calendar/README.md)에 설정과 실제 계정 검증 대기 상태를 기록했다.
+Google Calendar는 `feat/google-calendar`에서 구현한 뒤 `feat/calendar-backend`에 반영해 PR #5에 함께 제출한다.
+2026-12-10 전체 백엔드 검증은 568개 통과·2개 건너뜀이며 프론트 빌드·린트도 통과했다.
+사용자의 실제 Google 승인·선택 일정 등록·성공 링크 이동 확인과 남은 계정 시나리오는 [Google 연동 안내](../google_calendar/README.md)에 기록했다.
