@@ -2,8 +2,6 @@
 .env.*
 !.env.example
 
-calendar-share/
-
 # ===== Python / Flask =====
 __pycache__/
 *.py[cod]
