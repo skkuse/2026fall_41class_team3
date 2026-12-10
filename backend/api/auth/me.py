@@ -48,6 +48,11 @@ def get_me():
         return jsonify(user=None, needs_onboarding=False)
     return jsonify(user=user_payload(g.user), needs_onboarding=needs_onboarding(g.user))
 
+@bp.get("/me/profile")
+@require_user
+def get_my_profile():
+    """현재 학과와 관심사. 계정 설정 창이 열릴 때 채운다. 응답 형태는 PUT과 같다."""
+    return jsonify(user=user_payload(g.user), interests=list_user_interest_ids(g.user.id))
 
 @bp.put("/me/profile")
 @require_user
