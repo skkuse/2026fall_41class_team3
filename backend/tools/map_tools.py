@@ -27,7 +27,9 @@ def _search_by_category(category_code: str, runtime: ToolRuntime[AgentContext]) 
 
 
 _search_by_category.__doc__ = (
-    "장소 종류(카테고리 그룹 코드)로 기준 위치 주변 장소를 찾는다. 결과는 사용자 화면의 지도에도 표시된다.\n"
+    "장소 종류(카테고리 그룹 코드)로 기준 위치 주변 장소를 찾는다. 결과는 사용자 화면의 지도에도 표시된다. "
+    "질의 내용의 카테고리와 정확히 일치하는 종류의 주변 장소를 검색한다. "
+    "결과는 사용자 화면 지도에도 표시된다.\n"
     f"category_code: {_CATEGORIES} 중 하나")
 search_by_category = tool("search_by_category")(_search_by_category)
 
