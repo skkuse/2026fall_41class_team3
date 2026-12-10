@@ -3,7 +3,7 @@ import {
   useCallback,
   useState,
   type Dispatch,
-  type ReactNode,
+  type Ref,
   type SetStateAction,
 } from "react";
 import { Button } from "../components/ui/button";
@@ -11,13 +11,11 @@ import { cn } from "../lib/utils";
 import CampusToggle from "./CampusToggle";
 import MapContainer, { type MapHandle } from "./MapContainer";
 import MyLikesDialog from "./MyLikesDialog";
-import type { CampusId, LatLng, MapMarker } from "./types";
+import type { CampusId, MapMarker } from "./types";
 import { useMyLikes } from "./useMyLikes";
 import { usePlaceLike } from "./usePlaceLike";
 
-export type SendMessage = (message: string) => void | Promise<void>;
-
-type MapChatViewProps = {
+export type MapChatViewProps = {
   /** activeTab === "map" */
   visible: boolean;
   campus: CampusId;
@@ -31,10 +29,15 @@ type MapChatViewProps = {
   userId: number | null;
   /** App의 requireLogin. 좋아요 API가 401이면 부른다. */
   onRequireLogin: () => void;
-  /** 총괄의 보내기 함수. 지도 탭에서 보내므로 지도 중심을 location으로 넘긴다. */
-  onSendMessage: (message: string, location?: LatLng) => void | Promise<void>;
-  /** 총괄의 ChatPanel을 그린다. send는 location을 붙여 onSendMessage를 부른다. */
-  renderChatPanel: (send: SendMessage) => ReactNode;
+  /** 지도 핸들. App이 지도 팝업에서 보낼 때 getCenter()로 location을 얻는다. */
+  mapRef?: Ref<MapHandle>;
+  /**
+   * 채팅 팝업 안쪽 자리(DOM)를 App에 알린다. App은 선택된 대화의 ChatPanel을
+   * 이 자리에 그려서, 채팅 탭과 같은 대화를 보여 준다.
+   */
+  onChatSlotChange: (slot: HTMLElement | null) => void;
+  /** 팝업의 "새 대화". 지도 탭에 머문 채 새 대화를 시작한다 (마커는 App이 비움). */
+  onNewChat: () => void;
 };
 
 function initialChatOpen() {
@@ -50,10 +53,10 @@ export default function MapChatView({
   onMapMarkersChange,
   userId,
   onRequireLogin,
-  onSendMessage,
-  renderChatPanel,
+  mapRef,
+  onChatSlotChange,
+  onNewChat,
 }: MapChatViewProps) {
-  const [mapHandle, setMapHandle] = useState<MapHandle | null>(null);
   const [chatOpen, setChatOpen] = useState(
     () => Boolean(placeToOpen) || initialChatOpen(),
   );
@@ -77,19 +80,13 @@ export default function MapChatView({
     forget: myLikes.forget,
   });
 
-  // 지도가 없으면 getCenter()가 undefined라서 location이 빠진다 (FR-MAP-02).
-  const send = useCallback<SendMessage>(
-    (message) => onSendMessage(message, mapHandle?.getCenter()),
-    [mapHandle, onSendMessage],
-  );
-
   return (
     <section
       className="relative isolate h-[calc(100vh-64px)] overflow-hidden max-[600px]:h-[calc(100vh-58px)]"
       aria-label="학교 주변 지도"
     >
       <MapContainer
-        ref={setMapHandle}
+        ref={mapRef}
         visible={visible}
         campus={campus}
         markers={mapMarkers}
@@ -153,19 +150,31 @@ export default function MapChatView({
       >
         <div className="flex items-center justify-between border-0 border-b border-solid border-border px-4 py-2">
           <h3 className="m-0 text-[14px] font-semibold text-[#24332d]">채팅</h3>
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            className="cursor-pointer"
-            aria-label="채팅 접기"
-            aria-expanded={true}
-            onClick={() => setChatOpen(false)}
-          >
-            <X aria-hidden="true" />
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              className="cursor-pointer"
+              onClick={onNewChat}
+            >
+              새 대화
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="cursor-pointer"
+              aria-label="채팅 접기"
+              aria-expanded={true}
+              onClick={() => setChatOpen(false)}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </div>
         </div>
-        <div className="min-h-0 flex-1">{renderChatPanel(send)}</div>
+        {/* 선택된 대화의 ChatPanel이 이 자리에 그려진다 (App, createPortal). */}
+        <div ref={onChatSlotChange} className="min-h-0 flex-1" />
       </aside>
 
       {myLikesOpen && userId !== null && (

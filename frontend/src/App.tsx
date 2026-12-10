@@ -31,14 +31,15 @@ import {
   isConversationNotFound,
   renameChatConversation
 } from "./chat/api";
-import ChatPanel, { type ChatMessage } from "./chat/ChatPanel";
-import type { MapChatRequest } from "./map/dev/MapDevHarness";
+import ChatPanel from "./chat/ChatPanel";
+import type { MapHandle } from "./map/MapContainer";
 import type { MapMarker } from "./map/types";
+import { applyMapArtifacts } from "./map/artifacts";
 import { useCampus } from "./map/campus";
 import { getCalendarReturn, returnKey } from "./calendar/googleReturn";
 
 const CalendarPage = lazy(() => import("./calendar/CalendarPage"));
-const MapDevHarness = lazy(() => import("./map/dev/MapDevHarness"));
+const MapChatView = lazy(() => import("./map/MapChatView"));
 
 const pageLoading = "h-[calc(100dvh-64px)] max-[600px]:h-[calc(100dvh-58px)]";
 
@@ -55,7 +56,6 @@ type ChatTab = {
   id: string;
   title?: string;
   savedId?: string;
-  mapMessages?: ChatMessage[];
   restoreId?: string;
   savedBy?: number;
   sending?: boolean;
@@ -132,7 +132,21 @@ function App() {
     activeTab === "chat" &&
     chatTabs.some(({ id, title }) => id === activeChatId && !title);
   const [mapMarkers, setMapMarkers] = useState<MapMarker[]>([]);
-  const [mapChatRequest, setMapChatRequest] = useState<MapChatRequest>();
+  // 장소마다 마지막으로 본 하트·좋아요 수. 채팅 답에 보관한 장소는 응답 당시 값이라
+  // 장소 버튼으로 다시 열 때 이 값으로 덮는다 (지도에서 좋아요한 뒤 되돌아가지 않게).
+  const knownLikes = useRef(
+    new Map<string, Pick<MapMarker, "liked_by_me" | "like_count">>(),
+  );
+  // 지도 탭 채팅 팝업의 안쪽 자리. 선택된 대화의 ChatPanel을 여기에 그려
+  // 채팅 탭과 지도 팝업이 같은 대화(같은 메시지·conversationId)를 쓰게 한다.
+  const [mapChatSlot, setMapChatSlot] = useState<HTMLElement | null>(null);
+  const mapHandle = useRef<MapHandle>(null);
+  const getMapCenter = useCallback(() => mapHandle.current?.getCenter(), []);
+  // 응답이 도착했을 때 선택된 대화인지 보려고 둔다 (이전 대화의 늦은 답은 마커를 안 바꿈).
+  const activeChatRef = useRef(activeChatId);
+  useEffect(() => {
+    activeChatRef.current = activeChatId;
+  }, [activeChatId]);
   const [placeToOpen, setPlaceToOpen] = useState<{ id: string }>();
   const [mapVisited, setMapVisited] = useState(false);
   const [session, setSession] = useState<Session>();
@@ -150,6 +164,17 @@ function App() {
   const userId = user?.id;
   const [historyErrorUser, setHistoryErrorUser] = useState<number>();
   const [historyAttempt, setHistoryAttempt] = useState(0);
+
+  useEffect(() => {
+    for (const { place_id, liked_by_me, like_count } of mapMarkers) {
+      knownLikes.current.set(place_id, { liked_by_me, like_count });
+    }
+  }, [mapMarkers]);
+
+  // liked_by_me는 사용자마다 다르므로 계정이 바뀌면 버린다.
+  useEffect(() => {
+    knownLikes.current.clear();
+  }, [userId]);
 
   useEffect(() => {
     if (userId === undefined) return;
@@ -226,15 +251,22 @@ function App() {
     return () => controller.abort();
   }, [departmentId]);
 
+  // 대화가 바뀌면 지도 마커를 비운다. 이전 대화를 열어도 마커는 복원되지 않으므로
+  // 다른 대화의 결과가 남아 있지 않게 한다 (결정 O2).
+  const clearMapMarkers = useCallback(() => {
+    setMapMarkers([]);
+    setPlaceToOpen(undefined);
+  }, []);
+
   const clearChats = useCallback(() => {
-    setMapChatRequest(undefined);
+    clearMapMarkers();
     setChatToDelete(undefined);
     chatInteracted.current = false;
     const freshChat = { id: crypto.randomUUID() };
     setChatTabs([freshChat]);
     setActiveChatId(freshChat.id);
     setHistoryErrorUser(undefined);
-  }, []);
+  }, [clearMapMarkers]);
 
   const requireLogin = useCallback(() => {
     if (userId !== undefined) clearChats();
@@ -265,25 +297,28 @@ function App() {
     }
   }
 
-  function openChat(id: string) {
+  /** stayOnMap: 지도 팝업의 "새 대화"처럼 지도 탭에 머문다. */
+  function openChat(id: string, stayOnMap = false) {
     chatInteracted.current = true;
     const chat = chatTabs.find((item) => item.id === id);
     if (userId !== undefined && !chat?.title) {
       writeLastChat(userId);
     }
+    if (id !== activeChatId) clearMapMarkers();
     setActiveChatId(id);
-    setActiveTab("chat");
+    if (!stayOnMap) setActiveTab("chat");
   }
 
-  function startChat() {
+  function startChat(stayOnMap = false) {
+    clearMapMarkers();
     const emptyChat = chatTabs.find(({ title }) => !title);
     if (emptyChat) {
-      openChat(emptyChat.id);
+      openChat(emptyChat.id, stayOnMap);
       return;
     }
     const chat = { id: crypto.randomUUID() };
     setChatTabs((current) => [chat, ...current]);
-    openChat(chat.id);
+    openChat(chat.id, stayOnMap);
   }
 
   async function commitRename(chat: ChatTab) {
@@ -318,6 +353,7 @@ function App() {
         if (readLastChat(savedBy) === savedId) writeLastChat(savedBy);
       }
       if (activeChatId === id) {
+        clearMapMarkers();
         const next = chatTabs.find((chat) => chat.id !== id && !chat.title);
         const blank = next ?? { id: crypto.randomUUID() };
         setActiveChatId(blank.id);
@@ -494,7 +530,7 @@ function App() {
                     >
                       <button
                         type="button"
-                        onClick={startChat}
+                        onClick={() => startChat()}
                         aria-label="새 대화"
                         aria-current={newChatSelected ? "true" : undefined}
                         title="새 대화"
@@ -609,16 +645,20 @@ function App() {
           className="min-w-0 flex-1 bg-white"
           aria-label={`${tabs.find((tab) => tab.id === activeTab)?.label} 화면`}
         >
-          {chatTabs.map(({ id, restoreId, mapMessages }) => {
-            const visible = activeTab === "chat" && activeChatId === id;
+          {chatTabs.map(({ id, restoreId }) => {
+            const inChatTab = activeTab === "chat" && activeChatId === id;
+            // 지도 탭에서는 선택된 대화를 팝업 자리에 그린다 (같은 컴포넌트라 같은 대화).
+            const inMapPopup =
+              activeTab === "map" && activeChatId === id && mapChatSlot !== null;
             return (
-              <div key={id} hidden={!visible}>
+              <div key={id} hidden={!inChatTab}>
                 <ChatPanel
                   campus={campus}
                   onCampusChange={setCampus}
-                  visible={visible}
+                  visible={inChatTab || inMapPopup}
                   savedConversationId={restoreId}
-                  mapMessages={mapMessages}
+                  mapSlot={inMapPopup ? mapChatSlot : undefined}
+                  getLocation={getMapCenter}
                   onSendingChange={(sending) => {
                     setChatTabs((current) =>
                       current.map((chat) =>
@@ -647,12 +687,23 @@ function App() {
                       ),
                     );
                   }}
-                  onOpenPlace={(place, results, conversationId, messages) => {
-                    if (conversationId) {
-                      setMapChatRequest({ conversationId, messages });
-                    }
+                  onMapArtifacts={(artifacts, sentCampus) => {
+                    // 답을 기다리는 사이 다른 대화로 옮겼으면 그 답은 마커에 넣지 않는다
+                    // (메시지에는 남음). 그 밖에는 어느 탭에서 받은 응답이든 같은 규칙
+                    // (장소 교체, 빈 결과면 모두 지움, map artifact가 없으면 그대로).
+                    if (activeChatRef.current !== id) return;
+                    setMapMarkers((prev) =>
+                      applyMapArtifacts(prev, artifacts, sentCampus),
+                    );
+                  }}
+                  onOpenPlace={(place, results) => {
                     setCampus(place.campus);
-                    setMapMarkers(results);
+                    setMapMarkers(
+                      results.map((result) => {
+                        const known = knownLikes.current.get(result.place_id);
+                        return known ? { ...result, ...known } : result;
+                      }),
+                    );
                     setPlaceToOpen({ id: place.place_id });
                     setMapVisited(true);
                     setActiveTab("map");
@@ -704,7 +755,7 @@ function App() {
                   />
                 }
               >
-                <MapDevHarness
+                <MapChatView
                   visible={activeTab === "map"}
                   campus={campus}
                   onCampusChange={setCampus}
@@ -713,28 +764,9 @@ function App() {
                   mapMarkers={mapMarkers}
                   onMapMarkersChange={setMapMarkers}
                   placeToOpen={placeToOpen}
-                  chatRequest={mapChatRequest}
-                  onConversationSaved={(savedId, messages) => {
-                    setChatTabs((current) => {
-                      const existing = current.find((chat) => chat.savedId === savedId);
-                      if (existing) {
-                        return current.map((chat) => chat === existing ? {
-                          ...chat,
-                          savedBy: userId,
-                          mapMessages: [...(existing.mapMessages ?? []), ...messages],
-                        } : chat);
-                      }
-
-                      return [{
-                        id: savedId,
-                        restoreId: savedId,
-                        savedId,
-                        savedBy: userId,
-                        title: messages[0].text.replace(/\s+/g, " ").slice(0, 30),
-                        mapMessages: messages,
-                      }, ...current];
-                    });
-                  }}
+                  mapRef={mapHandle}
+                  onChatSlotChange={setMapChatSlot}
+                  onNewChat={() => startChat(true)}
                 />
               </Suspense>
             </div>
