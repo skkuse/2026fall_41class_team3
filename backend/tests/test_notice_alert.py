@@ -235,9 +235,10 @@ def fake_db(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def local_files(tmp_path, monkeypatch):
-    """알림 상태 파일과 캘린더 전달 폴더를 테스트용 임시 폴더로."""
+    """알림 상태 파일과 캘린더 전달 폴더를 테스트용 임시 폴더로. 캘린더 Worker 는 없는 것으로 (파일이 남음)."""
     monkeypatch.setattr(cfg, "STATE_PATH", tmp_path / "notice_state.json")
     monkeypatch.setattr(cfg, "CALENDAR_INBOX_DIR", tmp_path / "calendar_inbox")
+    monkeypatch.setattr(calendar_handoff, "worker_available", lambda: False)
     return tmp_path
 
 
@@ -755,6 +756,28 @@ def test_first_cycle_hands_off_without_alerts(fake_db, mails, monkeypatch, local
     monkeypatch.setattr(collector, "WebBoardSource", lambda b: batch_source())
     run_notice_batch.run_cycle()
     assert mails == [] and len(inbox_messages(local_files)) == 4 and fake_db.boards[58]["last_article_no"] == 102
+
+
+def test_delivered_files_are_deleted_and_failed_ones_kept(local_files):
+    inbox = local_files / "calendar_inbox"
+    a = calendar_handoff.write_messages(DEPT, [{"x": 1}], NOW)
+    b = calendar_handoff.write_messages(SCHOOL, [{"x": 2}], NOW)
+    assert calendar_handoff.deliver_pending(available=lambda: False) == {"delivered": 0, "left": 2}
+    seen = []
+    result = calendar_handoff.deliver_pending(worker=lambda p: seen.append(p.name) or p == a, available=lambda: True)
+    assert result == {"delivered": 1, "left": 1} and seen == sorted([a.name, b.name])
+    assert sorted(f.name for f in inbox.iterdir()) == [b.name]          # 넘긴 파일은 지우고 실패한 것만 남김
+    assert calendar_handoff.deliver_pending(worker=lambda p: True, available=lambda: True)["delivered"] == 1
+    assert list(inbox.iterdir()) == []
+
+
+def test_cycle_ends_with_delivery(fake_db, mails, monkeypatch, local_files):
+    only_board_58(fake_db)
+    monkeypatch.setattr(collector, "WebBoardSource", lambda b: batch_source())
+    monkeypatch.setattr(calendar_handoff, "worker_available", lambda: True)
+    monkeypatch.setattr(calendar_handoff, "run_worker", lambda p: True)
+    run_notice_batch.run_cycle()
+    assert list((local_files / "calendar_inbox").iterdir()) == []      # 넘기고 버림
 
 
 def test_handoff_failure_keeps_cursor_for_retry(fake_db, mails, monkeypatch, local_files):

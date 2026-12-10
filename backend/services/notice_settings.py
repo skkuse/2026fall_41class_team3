@@ -26,7 +26,8 @@ SEEN_KEEP_PER_BOARD = 300       # 게시판마다 기억하는 '이미 본 글' 
 # --- 캘린더 파트로 넘기기 ----------------------------------------------------
 # 게시판마다 새 글이 있으면 JSONL 파일 하나. 형식은 캘린더 파트 crawler.py 출력과 같다
 # ({boardId, noticeId, title, content, sourceUrl, images: [{contentType, dataBase64}]}).
-# 캘린더 Worker: python -m calendar_processing.worker --input <파일>
+# 주기 끝에 캘린더 Worker 로 넘기고, 넘긴 파일은 지운다 (쌓아 두는 곳이 아니라 잠깐 거치는 우체통).
+CALENDAR_WORKER_TIMEOUT_SEC = 1800   # Worker 한 번(파일 1개)의 최대 시간
 CALENDAR_INBOX_DIR = Path(os.environ.get("CALENDAR_INBOX_DIR") or DATA_DIR / "calendar_inbox")
 MAX_IMAGE_BYTES = 10 * 1024 * 1024   # 넘길 그림 1장의 최대 크기 (캘린더는 첫 그림만 쓴다)
 

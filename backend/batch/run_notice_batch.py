@@ -12,6 +12,7 @@
     → 구독 사용자 매칭 → 메일 발송 → 이미 본 글·보낸 메일 표시 저장(services/notice_state.py)
     → 실행 기록 끝 + 커서(last_article_no) 저장.
 첫 수집(커서 0)은 목록 1쪽을 캘린더로 넘기기만 하고 알림 메일은 보내지 않는다.
+모든 게시판을 돈 뒤 넘긴 파일을 캘린더 Worker 로 처리하고 지운다 (calendar_handoff.deliver_pending).
 """
 from __future__ import annotations
 
@@ -79,6 +80,9 @@ def run_cycle(board_ids: set[int] | None = None) -> None:
                 logger.error("연속 %d회 실패로 수집 중단: %s", board.consecutive_failures + 1, board.name)
             continue
         notice_repo.finish_crawl_run(run_id, "SUCCESS", counts, last_article_no=last_no)
+    delivered = calendar_handoff.deliver_pending()
+    if delivered["delivered"] or delivered["left"]:
+        logger.info("캘린더로 넘김: 처리 후 지운 파일 %d, 남은 파일 %d", delivered["delivered"], delivered["left"])
 
 
 def _board_ids(argv: list[str]) -> set[int] | None:
