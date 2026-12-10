@@ -5,11 +5,13 @@
     python -m batch.run_notice_batch --once   # 한 주기만 (테스트·cron 용)
     python -m batch.run_notice_batch --once --boards 1 58   # 게시판 id 지정 (확인용, id는 db/seed/prototype_reference.json)
 
+공지는 DB에 저장하지 않는다. 캘린더 파트로 넘기고 버린다. DB에는 게시판별 커서와 실행 기록만 쓴다.
+
 게시판 하나의 처리 순서:
-    실행 기록 시작(crawl_run) → 수집 → 공지 저장(notice) → 구독 사용자 매칭 → 알림 기록·메일 발송
+    실행 기록 시작(crawl_run) → 수집 → 캘린더 파트로 넘기기(JSONL 파일, services/calendar_handoff.py)
+    → 구독 사용자 매칭 → 메일 발송 → 이미 본 글·보낸 메일 표시 저장(services/notice_state.py)
     → 실행 기록 끝 + 커서(last_article_no) 저장.
-첫 수집(커서 0)은 목록 1쪽을 알림 없이 저장만 한다. 캘린더 파트는 저장된 공지를 DB에서 읽는다
-(db.notices.list_notices_changed_since(..., field="content")).
+첫 수집(커서 0)은 목록 1쪽을 캘린더로 넘기기만 하고 알림 메일은 보내지 않는다.
 """
 from __future__ import annotations
 
@@ -23,10 +25,11 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from db import notices as notice_repo  # noqa: E402
-from services import board_service, notice_alert, notice_store  # noqa: E402
+from services import board_service, calendar_handoff, notice_alert  # noqa: E402
 from services import notice_settings as cfg  # noqa: E402
 from services.notice_crawler import collector  # noqa: E402
 from services.notice_crawler.models import Board  # noqa: E402
+from services.notice_state import NoticeState  # noqa: E402
 
 logger = logging.getLogger("notice_batch")
 
@@ -35,25 +38,21 @@ def iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def process_board(board: Board, users: list[dict], now: datetime) -> tuple[dict, int]:
-    """(실행 기록 counts, 저장할 커서). 예외는 run_cycle 이 실패로 기록한다."""
+def process_board(board: Board, users: list[dict], now: datetime, state: NoticeState) -> tuple[dict, int]:
+    """(실행 기록 counts, 저장할 커서). 예외는 run_cycle 이 실패로 기록한다 (커서가 그대로라 다음 주기에 다시 읽는다)."""
     today = now.date()
-    result = collector.collect_board(
-        board, today, lambda no: notice_repo.find_posting(board.board_id, no) is not None)
-    counts = {"fetched_count": result.fetched, "new_count": 0, "updated_count": 0,
+    result = collector.collect_board(board, today, lambda no: state.is_seen(board.board_id, no))
+    counts = {"fetched_count": result.fetched, "new_count": len(result.posts), "updated_count": 0,
               "skipped_count": result.skipped}
-    saved = []
-    for post in result.posts:
-        stored = notice_store.save_post(board, post, today)
-        if stored["status"] == "known":
-            continue
-        counts["new_count" if stored["status"] == "new" else "updated_count"] += 1
-        saved.append((post, stored["notice_id"]))
+    messages = [calendar_handoff.to_message(board, post) for post in result.posts]
+    calendar_handoff.write_messages(board, messages, now)
     sent = {"sent": 0, "failed": 0, "duplicate": 0}
-    if saved and not result.baseline:
-        sent = notice_alert.send_matches(board, notice_alert.find_matches(board, saved, users))
-    logger.info("%s: 저장 %d, 연결 %d, 제외 %d, 메일 %s%s", board.name, counts["new_count"],
-                counts["updated_count"], counts["skipped_count"], sent, " (첫 수집, 알림 없음)" if result.baseline else "")
+    if result.posts and not result.baseline:
+        sent = notice_alert.send_matches(board, notice_alert.find_matches(board, result.posts, users), state, today)
+    state.mark_seen(board.board_id, [post.article_no for post in result.posts])
+    state.save()
+    logger.info("%s: 새 글 %d (캘린더로 넘김), 제외 %d, 메일 %s%s", board.name, counts["new_count"],
+                counts["skipped_count"], sent, " (첫 수집, 알림 없음)" if result.baseline else "")
     return counts, result.last_article_no
 
 
@@ -61,6 +60,8 @@ def run_cycle(board_ids: set[int] | None = None) -> None:
     now = datetime.now(timezone.utc)
     cycle = iso(now)
     users = board_service.load_alert_users()         # 한 주기에 한 번만 읽는다
+    state = NoticeState.load()
+    state.prune(now.date())
     logger.info("주기 시작: 알림 대상 사용자 %d명%s", len(users),
                 f", 게시판 {sorted(board_ids)}" if board_ids else "")
     for row in notice_repo.list_active_boards():
@@ -69,7 +70,7 @@ def run_cycle(board_ids: set[int] | None = None) -> None:
             continue
         run_id = notice_repo.start_crawl_run(board.board_id, cycle)
         try:
-            counts, last_no = process_board(board, users, now)
+            counts, last_no = process_board(board, users, now, state)
         except Exception as e:                       # 한 게시판의 실패가 다른 게시판을 막지 않는다
             logger.exception("게시판 처리 실패: %s", board.name)
             notice_repo.finish_crawl_run(run_id, "FAILED", error_message=str(e)[:500])

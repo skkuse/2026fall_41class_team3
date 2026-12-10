@@ -248,8 +248,8 @@ register("skku_cms", skku_list_url, skku_parse_list, skku_parse_detail)
 # 게시판 프로그램마다 다른 것(글 링크 모양, 쪽 넘김, 본문 위치)만 SiteProfile 에 적고 읽는 코드는 같이 쓴다.
 #
 # 글 번호가 주소(id_param)나 목록 줄(row_number_pattern)에 있으면 "마지막 글 번호" 커서로 새 글을 찾는다.
-# 번호를 찾지 못한 글(wordpress 사이트, 번호 칸이 빈 줄)은 제목 해시로 만든 음수를 글 번호로 저장한다
-# (normalizer.storage_article_no, DB notice_posting.article_no).
+# 번호를 찾지 못한 글(wordpress 사이트, 번호 칸이 빈 줄)은 제목 해시로 만든 음수를 글 번호로 쓴다
+# (normalizer.storage_article_no).
 #
 # [확인 필요] 표시가 있는 값은 검색 결과에 보인 주소 모양으로 정한 것이고 실제 HTML 로는 보지 못했다.
 # 본문 영역(body_ids, body_classes)을 못 찾으면 본문 없이 제목으로만 키워드를 매칭한다.

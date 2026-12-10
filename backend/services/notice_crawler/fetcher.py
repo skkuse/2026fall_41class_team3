@@ -36,3 +36,20 @@ def fetch_html(url: str) -> str:
     if resp.encoding is None or resp.encoding.lower() == "iso-8859-1":
         resp.encoding = resp.apparent_encoding
     return resp.text
+
+
+def fetch_bytes(url: str, max_bytes: int = cfg.MAX_IMAGE_BYTES) -> bytes:
+    """그림 파일 등 이진 내용. max_bytes 보다 크면 FetchError (캘린더로 넘길 첫 그림용)."""
+    _wait_for_host(url)
+    try:
+        resp = requests.get(url, headers={"User-Agent": cfg.USER_AGENT}, timeout=cfg.REQUEST_TIMEOUT_SEC,
+                            stream=True)
+        resp.raise_for_status()
+        data = b""
+        for chunk in resp.iter_content(64 * 1024):
+            data += chunk
+            if len(data) > max_bytes:
+                raise FetchError("그림이 너무 큼")
+        return data
+    except requests.RequestException as e:
+        raise FetchError(str(e)) from e

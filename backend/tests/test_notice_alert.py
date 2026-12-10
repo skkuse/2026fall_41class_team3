@@ -1,5 +1,5 @@
-"""공지 크롤링·키워드 알림 (5.2.3). DB 함수(db.notices, db.users, db.notifications, db.profile, db.user)는
-메모리 가짜(FakeDB)로 바꾸고, 네트워크는 쓰지 않는다.
+"""공지 크롤링·키워드 알림 (5.2.3). DB 함수(db.notices, db.users, db.profile, db.user)는
+메모리 가짜(FakeDB)로 바꾸고, 네트워크는 쓰지 않는다. 공지는 DB에 저장하지 않고 캘린더로 넘긴다.
 
 실행 (backend/ 에서): pytest tests/test_notice_alert.py
 """
@@ -22,11 +22,9 @@ BACKEND = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
 
 DB_FUNCS = {
-    "db.notices": ["list_active_boards", "find_posting", "touch_posting", "find_duplicate_candidates",
-                   "add_notice_posting", "create_notice", "start_crawl_run", "finish_crawl_run", "set_board_active"],
+    "db.notices": ["list_active_boards", "start_crawl_run", "finish_crawl_run", "set_board_active"],
     "db.users": ["list_keyword_subscribers", "list_user_boards", "set_user_boards", "get_user_scope",
                  "list_departments", "list_keywords", "add_keyword", "delete_keyword"],
-    "db.notifications": ["create_pending_notification", "mark_notification_sent", "mark_notification_failed"],
     "db.profile": ["list_interests", "list_user_interest_ids", "save_profile"],
     "db.user": ["get_user_by_id"],
 }
@@ -65,8 +63,9 @@ from api import guards  # noqa: E402
 from api import keywords as keywords_api  # noqa: E402
 from api.errors import register_error_handlers  # noqa: E402
 from batch import run_notice_batch  # noqa: E402
-from services import board_service, keyword_service, notice_alert, notice_mail, notice_store  # noqa: E402
+from services import board_service, calendar_handoff, keyword_service, notice_alert, notice_mail  # noqa: E402
 from services import notice_settings as cfg  # noqa: E402
+from services.notice_state import NoticeState  # noqa: E402
 from services.notice_crawler import check_board, collector, parsers  # noqa: E402
 from services.notice_crawler.fetcher import FetchError  # noqa: E402
 from services.notice_crawler.models import Board, CrawledPost, PostRef  # noqa: E402
@@ -138,37 +137,11 @@ class FakeDB:
                               "created_at": "t"}]}
         self.next_kw = 2
         self.user_boards = {}
-        self.notices, self.postings, self.notifs, self.runs = {}, {}, {}, []
+        self.runs = []
 
     # db.notices
     def list_active_boards(self):
         return [dict(b) for b in self.boards.values() if b["is_active"]]
-
-    def find_posting(self, board_id, article_no):
-        p = self.postings.get((board_id, article_no))
-        return dict(p) if p else None
-
-    def touch_posting(self, posting_id, seen_at=None):
-        pass
-
-    def find_duplicate_candidates(self, dup_key, posted_at, window_days=14):
-        return [dict(n) for n in self.notices.values() if n["dup_key"] == dup_key]
-
-    def _posting(self, notice_id, post, board_id):
-        pid = len(self.postings) + 1
-        self.postings[(board_id, post["article_no"])] = {"posting_id": pid, "notice_id": notice_id,
-                                                          "content_hash": post["content_hash"]}
-        return pid
-
-    def create_notice(self, post, board_id, tags=None):
-        nid = len(self.notices) + 1
-        self.notices[nid] = {**post, "notice_id": nid, "tags": list(tags or [])}
-        self._posting(nid, post, board_id)
-        return nid
-
-    def add_notice_posting(self, notice_id, post, board_id, overwrite, new_tags=None):
-        self.notices[notice_id]["tags"] += [t for t in new_tags or [] if t not in self.notices[notice_id]["tags"]]
-        return {"posting_id": self._posting(notice_id, post, board_id), "tags_changed": True}
 
     def start_crawl_run(self, board_id, cycle_started_at):
         self.runs.append({"board_id": board_id, "status": "RUNNING"})
@@ -232,23 +205,6 @@ class FakeDB:
         self.keywords[user_id] = [r for r in self.keywords.get(user_id, []) if r["keyword_id"] != keyword_id]
         return len(self.keywords[user_id]) < before
 
-    # db.notifications
-    def create_pending_notification(self, user_id, target_type, target_id, matched_keywords=None):
-        if (user_id, target_id) in self.notifs:
-            return None
-        self.notifs[(user_id, target_id)] = {"id": len(self.notifs) + 1, "status": "PENDING",
-                                             "keywords": list(matched_keywords or [])}
-        return self.notifs[(user_id, target_id)]["id"]
-
-    def _notif(self, nid):
-        return next(n for n in self.notifs.values() if n["id"] == nid)
-
-    def mark_notification_sent(self, notification_id, sent_at=None):
-        self._notif(notification_id)["status"] = "SENT"
-
-    def mark_notification_failed(self, notification_id, error, permanent):
-        self._notif(notification_id)["status"] = "DEAD" if permanent else "FAILED"
-
     # db.profile / db.user
     def list_interests(self):
         return [{"id": i, "name": n} for i, n in self.interest_names.items()]
@@ -275,6 +231,21 @@ def fake_db(monkeypatch):
             monkeypatch.setattr(sys.modules[name], f, getattr(fake, f))
     monkeypatch.setattr(guards, "get_user_by_id", fake.get_user_by_id)
     return fake
+
+
+@pytest.fixture(autouse=True)
+def local_files(tmp_path, monkeypatch):
+    """알림 상태 파일과 캘린더 전달 폴더를 테스트용 임시 폴더로."""
+    monkeypatch.setattr(cfg, "STATE_PATH", tmp_path / "notice_state.json")
+    monkeypatch.setattr(cfg, "CALENDAR_INBOX_DIR", tmp_path / "calendar_inbox")
+    return tmp_path
+
+
+def inbox_messages(tmp_path):
+    out = []
+    for f in sorted((tmp_path / "calendar_inbox").glob("*.jsonl")):
+        out += [json.loads(line) for line in f.read_text(encoding="utf-8").splitlines()]
+    return out
 
 
 # --- 정규화 ---------------------------------------------------------------------
@@ -357,15 +328,15 @@ def test_skku_parse_detail_without_body_area_keeps_title_only(caplog):
     assert p.body_text == "" and "본문 영역" in caplog.text
 
 
-# --- 수집 (커서 + DB에 저장된 게시 위치) ------------------------------------------------------
+# --- 수집 (커서 + 이미 본 글 표시) ------------------------------------------------------------
 NONE_KNOWN = (lambda no: False)
 
 
-def test_first_run_saves_first_page_as_baseline():
+def test_first_run_takes_first_page_as_baseline():
     src = FakeSource([[ref(900, "학사 일정", True), ref(105, "a"), ref(104, "b")], [ref(103, "c")]])
     r = collector.collect_board(board(last=0), TODAY, NONE_KNOWN, src)
     assert r.baseline and r.last_article_no == 105 and src.pages_read == 1
-    assert [p.article_no for p in r.posts] == [104, 105, 900]          # 알림 없이 저장할 글
+    assert [p.article_no for p in r.posts] == [104, 105, 900]          # 알림 없이 넘길 글
 
 
 def test_only_posts_after_last_in_ascending_order():
@@ -399,7 +370,7 @@ def test_broken_post_is_skipped_and_last_moves_on():
     assert ([p.article_no for p in r.posts], r.last_article_no, r.skipped) == ([101, 103], 103, 1)
 
 
-def test_pinned_already_saved_is_not_fetched():
+def test_pinned_already_seen_is_not_fetched():
     known = {900}
     src = FakeSource([[ref(900, "학사 일정", True), ref(901, "휴강 안내", True), ref(100, "old")]])
     r = collector.collect_board(board(last=100), TODAY, lambda no: no in known, src)
@@ -413,7 +384,7 @@ def test_pinned_and_numbered_same_post_fetched_once():
     assert [p.article_no for p in r.posts] == [101] and src.fetched == ["장학금 안내"]
 
 
-def test_numbered_post_saved_by_other_crawler_moves_cursor_without_fetch():
+def test_numbered_post_already_seen_moves_cursor_without_fetch():
     src = FakeSource([[ref(102, "b"), ref(101, "a"), ref(100, "old")]])
     r = collector.collect_board(board(last=100), TODAY, lambda no: no == 102, src)
     assert [p.article_no for p in r.posts] == [101] and r.last_article_no == 102
@@ -446,37 +417,56 @@ def test_collector_stops_when_site_has_no_paging():
     assert asked == [1, 2] and [p.article_no for p in result.posts] == [51, 52]
 
 
-# --- 공지 저장 (db.notices) -----------------------------------------------------------
-def test_save_post_new_known_and_linked(fake_db):
-    p = post("교내 장학금 신청 안내", "신청서 제출", no=101)
-    first = notice_store.save_post(DEPT, p, TODAY)
-    assert first["status"] == "new"
-    saved = fake_db.notices[first["notice_id"]]
-    assert saved["tags"] == [{"scope": "DEPT", "faculty_id": None, "dept_id": 50}]
-    assert saved["posted_at"] == "2026-11-27" and saved["article_no"] == 101
-    assert notice_store.save_post(DEPT, p, TODAY)["status"] == "known"
-    # 같은 글이 단과대학 게시판에도: 공지는 하나, 태그만 추가
-    linked = notice_store.save_post(FACULTY, post("교내 장학금 신청 안내", "신청서 제출", no=7), TODAY)
-    assert linked == {"notice_id": first["notice_id"], "status": "linked"}
-    assert {"scope": "COLLEGE", "faculty_id": 11, "dept_id": None} in saved["tags"]
-    # 제목이 같아도 본문이 다르면 다른 공지
-    other = notice_store.save_post(SCHOOL, post("교내 장학금 신청 안내", "다른 내용", no=9), TODAY)
-    assert other["status"] == "new" and other["notice_id"] != first["notice_id"]
+# --- 공지는 저장하지 않음: 이미 본 글·보낸 메일 표시와 캘린더 전달 ----------------------------------
+def test_no_notice_or_notification_is_written_to_db():
+    """내 코드가 DB의 공지·알림 기록 함수를 부르지 않는다 (공지는 넘기고 버리기로 함)."""
+    mine = ["batch/run_notice_batch.py", "services/notice_alert.py", "services/calendar_handoff.py",
+            "services/notice_state.py", "services/board_service.py", "services/keyword_service.py",
+            *[str(f.relative_to(BACKEND)) for f in (BACKEND / "services/notice_crawler").glob("*.py")]]
+    for name in mine:
+        text = (BACKEND / name).read_text(encoding="utf-8")
+        for banned in ("create_notice", "add_notice_posting", "find_posting", "notifications"):
+            assert banned not in text, (name, banned)
 
 
-def test_keys_match_db_owner_loader():
-    """scripts/load_notices.py 와 같은 계산 (두 수집기가 같은 공지를 같은 공지로 알아보게)."""
-    import hashlib
-    parsed = notice_store.to_parsed_post(post("[모집] 교내  장학금 안내", "본문"), TODAY)
-    assert parsed["title_norm"] == "교내 장학금 안내"
-    assert parsed["dup_key"] == hashlib.sha256("장학\x1f교내 장학금 안내".encode()).hexdigest()[:32]
-    assert parsed["content_hash"] == hashlib.sha256("[모집] 교내  장학금 안내\x1f본문".encode()).hexdigest()
+def test_state_remembers_seen_and_sent(local_files):
+    state = NoticeState.load()
+    state.mark_seen(58, [900, -5])
+    state.mark_sent(1, "k", date(2026, 11, 1))
+    state.mark_sent(1, "k2", TODAY)
+    state.save()
+    again = NoticeState.load()
+    assert again.is_seen(58, 900) and again.is_seen(58, -5) and not again.is_seen(12, 900)
+    again.prune(TODAY)                                               # 14일 지난 표시는 지운다
+    assert not again.was_sent(1, "k") and again.was_sent(1, "k2")
+    again.mark_seen(58, range(1000, 1000 + cfg.SEEN_KEEP_PER_BOARD))
+    assert not again.is_seen(58, 900) and len(again.seen["58"]) == cfg.SEEN_KEEP_PER_BOARD
 
 
-def test_parsed_post_fills_missing_date_and_empty_body():
-    p = CrawledPost(58, 5, False, "n:5", "", "포스터 공지", "", None, f"https://{HOST}/v")
-    parsed = notice_store.to_parsed_post(p, TODAY)
-    assert parsed["posted_at"] == "2026-11-27" and parsed["body"] == "포스터 공지" and parsed["category"] is None
+def test_broken_state_file_starts_empty(local_files):
+    cfg.STATE_PATH.write_text("{broken", encoding="utf-8")
+    assert NoticeState.load().seen == {}
+
+
+def test_calendar_message_matches_calendar_crawler_format(local_files):
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 10
+    p = CrawledPost(58, 101, False, "n:101", "장학", "포스터 공지", "", TODAY, f"https://{HOST}/v?articleNo=101",
+                    images=[f"https://{HOST}/a.png", f"https://{HOST}/b.png"])
+    fetched = []
+    msg = calendar_handoff.to_message(DEPT, p, lambda url: fetched.append(url) or png)
+    assert msg == {"boardId": 58, "noticeId": "101", "title": "포스터 공지", "content": "포스터 공지",
+                   "sourceUrl": f"https://{HOST}/v?articleNo=101",
+                   "images": [{"contentType": "image/png", "dataBase64": base64.b64encode(png).decode()}]}
+    assert fetched == [f"https://{HOST}/a.png"]                       # 캘린더는 첫 그림만 쓴다
+
+    def fail(url):
+        raise FetchError("404")
+    assert calendar_handoff.to_message(DEPT, p, fail)["images"] == [{"contentType": "", "dataBase64": ""}]
+    assert calendar_handoff.to_message(DEPT, post(body="본문"))["images"] == []
+    path = calendar_handoff.write_messages(DEPT, [msg], NOW)
+    assert path.name == "notices_20261127T030000Z_board58.jsonl" and inbox_messages(local_files) == [msg]
+    assert calendar_handoff.write_messages(DEPT, [], NOW) is None
+    assert not list((local_files / "calendar_inbox").glob("*.part"))
 
 
 # --- 키워드 서비스 ------------------------------------------------------------------
@@ -652,9 +642,9 @@ def test_find_matches_uses_subscriptions_and_defaults():
              alert_user(2, ["장학"], dept_id=46, faculty_id=10),       # 다른 학과 → 기본값에 58번 없음
              alert_user(3, ["장학"], board_ids=[53]),                  # 저장한 게시판만
              alert_user(4, ["인턴"])]                                  # 키워드 불일치
-    matches = notice_alert.find_matches(DEPT, [(post(), 7)], users)
-    assert [(m.user_id, m.notice_id, m.matched_keywords) for m in matches] == [(1, 7, ["장학"])]
-    assert [m.user_id for m in notice_alert.find_matches(SCHOOL, [(post(), 7)], users)] == [1, 2]
+    matches = notice_alert.find_matches(DEPT, [post()], users)
+    assert [(m.user_id, m.matched_keywords) for m in matches] == [(1, ["장학"])]
+    assert [m.user_id for m in notice_alert.find_matches(SCHOOL, [post()], users)] == [1, 2]
 
 
 def test_build_mail_has_title_and_link():
@@ -675,16 +665,22 @@ def test_send_with_retry(monkeypatch, outcomes, ok, attempts):
     assert notice_alert.send_with_retry("a@skku.edu", "s", "b").ok is ok and len(calls) == attempts
 
 
-def test_send_matches_records_notifications_once(fake_db, monkeypatch):
+def test_send_matches_sends_same_notice_once(monkeypatch):
     sent = []
     monkeypatch.setattr(notice_mail, "send_mail", lambda to, s, t: sent.append(to) or notice_mail.SendResult(True))
-    m = notice_alert.Match(1, "u1@skku.edu", post(), 7, ["장학"])
-    assert notice_alert.send_matches(DEPT, [m]) == {"sent": 1, "failed": 0, "duplicate": 0}
-    assert notice_alert.send_matches(FACULTY, [m]) == {"sent": 0, "failed": 0, "duplicate": 1}   # 다른 게시판, 같은 공지
-    assert sent == ["u1@skku.edu"] and fake_db.notifs[(1, 7)]["status"] == "SENT"
+    state = NoticeState.load()
+    m = notice_alert.Match(1, "u1@skku.edu", post(body="신청서"), ["장학"])
+    assert notice_alert.send_matches(DEPT, [m], state, TODAY) == {"sent": 1, "failed": 0, "duplicate": 0}
+    same_elsewhere = notice_alert.Match(1, "u1@skku.edu", post(body="신청서", no=7), ["장학"])
+    assert notice_alert.send_matches(FACULTY, [same_elsewhere], state, TODAY)["duplicate"] == 1
+    other_body = notice_alert.Match(1, "u1@skku.edu", post(body="다른 내용", no=9), ["장학"])
+    assert notice_alert.send_matches(SCHOOL, [other_body], state, TODAY)["sent"] == 1
+    assert sent == ["u1@skku.edu"] * 2
     monkeypatch.setattr(notice_mail, "send_mail", lambda to, s, t: notice_mail.SendResult(False, False, "down"))
-    assert notice_alert.send_matches(DEPT, [notice_alert.Match(2, "u2@skku.edu", post(), 8, ["장학"])])["failed"] == 1
-    assert fake_db.notifs[(2, 8)]["status"] == "FAILED"
+    failed = notice_alert.Match(2, "u2@skku.edu", post(), ["장학"])
+    assert notice_alert.send_matches(DEPT, [failed], state, TODAY)["failed"] == 1
+    assert not state.was_sent(2, notice_alert.notice_key(failed.post))     # 실패는 보낸 것으로 치지 않는다
+    assert notice_alert.send_matches(DEPT, [notice_alert.Match(3, None, post(), ["장학"])], state, TODAY)["failed"] == 1
 
 
 def test_send_mail_uses_shared_smtp_settings(monkeypatch):
@@ -728,39 +724,56 @@ def mails(monkeypatch):
     return sent
 
 
-def test_run_cycle_saves_alerts_and_moves_cursor(fake_db, mails, monkeypatch):
+def only_board_58(fake_db):
     for bid in list(fake_db.boards):
         if bid != 58:
             fake_db.boards[bid]["is_active"] = 0
+
+
+def test_run_cycle_hands_off_alerts_and_moves_cursor(fake_db, mails, monkeypatch, local_files):
+    only_board_58(fake_db)
     fake_db.boards[58]["last_article_no"] = 100
     monkeypatch.setattr(collector, "WebBoardSource", lambda b: batch_source())
     run_notice_batch.run_cycle()
     # 사용자 1(장학·인턴, 기본 구독): 101(장학), 102(인턴) 2건. 휴강 안내는 키워드 없음. 사용자 2는 키워드 없음
     assert sorted(to for to, _ in mails) == ["u1@skku.edu"] * 2
-    assert len(fake_db.notices) == 3 and fake_db.boards[58]["last_article_no"] == 102
+    handed = inbox_messages(local_files)
+    assert [(m["boardId"], m["noticeId"], m["title"]) for m in handed] == [
+        (58, "101", "교내 장학금 신청"), (58, "102", "인턴 채용 설명회"), (58, "900", "휴강 안내")]
+    assert handed[0]["content"] == "교내 장학금 신청" and handed[1]["content"] == "장학 재단 후원"
+    assert fake_db.boards[58]["last_article_no"] == 102
     run = fake_db.runs[-1]
     assert run["status"] == "SUCCESS" and run["counts"]["new_count"] == 3 and run["counts"]["fetched_count"] == 4
-    assert all(n["status"] == "SENT" for n in fake_db.notifs.values())
-    # 다음 주기: 같은 목록이면 저장·발송 없음
+    # 다음 주기: 같은 목록이면 넘기기·발송 없음 (고정 공지 900은 '이미 본 글'로 기억)
     mails.clear()
     run_notice_batch.run_cycle()
-    assert mails == [] and len(fake_db.notices) == 3
+    assert mails == [] and len(inbox_messages(local_files)) == 3
 
 
-def test_first_cycle_saves_without_alerts(fake_db, mails, monkeypatch):
-    for bid in list(fake_db.boards):
-        if bid != 58:
-            fake_db.boards[bid]["is_active"] = 0
+def test_first_cycle_hands_off_without_alerts(fake_db, mails, monkeypatch, local_files):
+    only_board_58(fake_db)
     monkeypatch.setattr(collector, "WebBoardSource", lambda b: batch_source())
     run_notice_batch.run_cycle()
-    assert mails == [] and len(fake_db.notices) == 4 and fake_db.boards[58]["last_article_no"] == 102
+    assert mails == [] and len(inbox_messages(local_files)) == 4 and fake_db.boards[58]["last_article_no"] == 102
+
+
+def test_handoff_failure_keeps_cursor_for_retry(fake_db, mails, monkeypatch, local_files):
+    only_board_58(fake_db)
+    fake_db.boards[58]["last_article_no"] = 100
+    monkeypatch.setattr(collector, "WebBoardSource", lambda b: batch_source())
+
+    def broken(*a, **k):
+        raise OSError("disk full")
+    monkeypatch.setattr(calendar_handoff, "write_messages", broken)
+    run_notice_batch.run_cycle()
+    assert fake_db.runs[-1]["status"] == "FAILED" and fake_db.boards[58]["last_article_no"] == 100 and mails == []
 
 
 def test_run_cycle_isolates_board_failure_and_stops_after_limit(fake_db, mails, monkeypatch):
     processed = []
     fake_db.boards[1]["consecutive_failures"] = cfg.MAX_CONSECUTIVE_FAILURES - 1
 
-    def process(b, users, now):
+    def process(b, users, now, state):
         if b.board_id == 1:
             raise FetchError("down")
         processed.append(b.board_id)
@@ -995,7 +1008,7 @@ def test_detail_collects_body_images_for_calendar():
 def test_batch_board_filter(fake_db, monkeypatch):
     processed = []
     monkeypatch.setattr(run_notice_batch, "process_board",
-                        lambda b, users, now: processed.append(b.board_id) or ({}, b.last_article_no))
+                        lambda b, users, now, state: processed.append(b.board_id) or ({}, b.last_article_no))
     run_notice_batch.run_cycle({1, 58})
     assert processed == [1, 58]
     assert run_notice_batch._board_ids(["x", "--once", "--boards", "1", "58"]) == {1, 58}

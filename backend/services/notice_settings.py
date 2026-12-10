@@ -2,6 +2,11 @@
 
 값은 팀이 확정하기 전의 제안값이다.
 """
+import os
+from pathlib import Path
+
+# 저장소 루트의 data/ (.gitignore 에 들어 있다). 서버 DB(data/app.db)와 같은 폴더.
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 # --- 크롤링 ---------------------------------------------------------------
 CRAWL_INTERVAL_SEC = 3600       # 수집 주기 (1시간 이상, NFR-PRF-05)
@@ -11,7 +16,19 @@ USER_AGENT = "SKKU-Mate-NoticeBot/0.1 (course project)"
 MAX_LIST_PAGES = 10             # 한 주기에 넘겨 보는 목록 쪽수 상한
 LIST_PAGE_SIZE = 10             # 목록 한 쪽의 글 수 (skku_cms 게시판의 articleLimit)
 MAX_CONSECUTIVE_FAILURES = 5    # 이 횟수만큼 연속으로 실패한 게시판은 수집을 멈춘다
-DUPLICATE_WINDOW_DAYS = 14      # 다른 게시판의 같은 공지(말머리+제목, 같은 본문)로 볼 게시일 차이
+DUPLICATE_WINDOW_DAYS = 14      # 같은 공지(말머리+제목+본문)를 다른 게시판에서 또 보면 이 기간 안에는 메일을 다시 보내지 않는다
+
+# --- 공지는 DB에 저장하지 않는다 ------------------------------------------------
+# 수집한 공지는 캘린더 파트에 파일로 넘기고 버린다. 남기는 것은 '이미 본 글' 표시와 '보낸 메일' 표시뿐이다.
+STATE_PATH = Path(os.environ.get("NOTICE_STATE_PATH") or DATA_DIR / "notice_state.json")
+SEEN_KEEP_PER_BOARD = 300       # 게시판마다 기억하는 '이미 본 글' 수 (고정 공지·번호 없는 글 판정용)
+
+# --- 캘린더 파트로 넘기기 ----------------------------------------------------
+# 게시판마다 새 글이 있으면 JSONL 파일 하나. 형식은 캘린더 파트 crawler.py 출력과 같다
+# ({boardId, noticeId, title, content, sourceUrl, images: [{contentType, dataBase64}]}).
+# 캘린더 Worker: python -m calendar_processing.worker --input <파일>
+CALENDAR_INBOX_DIR = Path(os.environ.get("CALENDAR_INBOX_DIR") or DATA_DIR / "calendar_inbox")
+MAX_IMAGE_BYTES = 10 * 1024 * 1024   # 넘길 그림 1장의 최대 크기 (캘린더는 첫 그림만 쓴다)
 
 # --- 알림 메일 ------------------------------------------------------------
 MAIL_ATTEMPTS = 3               # 일시 오류일 때 그 자리에서 시도하는 횟수 (첫 시도 포함)

@@ -1,8 +1,8 @@
-"""키워드 매칭과 알림 메일 발송 (배치 전용). db.notifications 로 알림 기록을 남긴다.
+"""키워드 매칭과 알림 메일 발송 (배치 전용). 공지와 알림 기록은 DB에 저장하지 않는다.
 
-발송 전에 PENDING 으로 기록하고(같은 사용자·같은 공지는 한 번만, DB UNIQUE), 결과에 따라 SENT / FAILED / DEAD.
-일시 오류는 그 자리에서 MAIL_ATTEMPTS 번까지 다시 보내고, 그래도 실패하면 FAILED 로 남긴다.
-여러 게시판에 같은 공지가 올라와도 사용자에게는 한 번만 간다 (알림 기록이 공지 단위).
+일시 오류는 그 자리에서 MAIL_ATTEMPTS 번까지 다시 보내고, 그래도 실패하면 로그만 남긴다.
+여러 게시판에 같은 공지가 올라와도 사용자에게는 한 번만 간다: 보낸 공지의 표시값(말머리+제목+본문 해시)을
+notice_state 에 DUPLICATE_WINDOW_DAYS 동안 기억한다.
 """
 from __future__ import annotations
 
@@ -10,12 +10,14 @@ import logging
 from dataclasses import dataclass
 from typing import Sequence
 
-from db import notifications as notif_repo
+from datetime import date
+
 from services import notice_mail
 from services import notice_settings as cfg
 from services.board_service import is_subscribed
 from services.notice_crawler.models import Board, CrawledPost
-from services.notice_crawler.normalizer import normalize_text
+from services.notice_crawler.normalizer import content_hash, dup_key, normalize_text
+from services.notice_state import NoticeState
 
 logger = logging.getLogger(__name__)
 
@@ -25,8 +27,12 @@ class Match:
     user_id: int
     email: str | None
     post: CrawledPost
-    notice_id: int
     matched_keywords: list[str]
+
+
+def notice_key(post: CrawledPost) -> str:
+    """같은 공지를 알아보는 값. 말머리+정규화 제목과 본문이 같으면 다른 게시판의 글이어도 같은 공지."""
+    return f"{dup_key(post.category, post.title)}:{content_hash(post.title, post.body_text or post.title)[:16]}"
 
 
 def _keyword_text(keyword) -> str:
@@ -47,15 +53,15 @@ def match_keywords(post: CrawledPost, keywords: Sequence) -> list[str]:
     return matched
 
 
-def find_matches(board: Board, saved: Sequence[tuple[CrawledPost, int]], users: Sequence[dict]) -> list[Match]:
-    """이 게시판을 구독한 사용자 × 이번에 저장한 글 (글, notice_id). 글 하나당 사용자에게 알림은 1건."""
+def find_matches(board: Board, posts: Sequence[CrawledPost], users: Sequence[dict]) -> list[Match]:
+    """이 게시판을 구독한 사용자 × 이번에 새로 읽은 글. 글 하나당 사용자에게 알림은 1건."""
     subscribers = [u for u in users if is_subscribed(board, u)]
     matches = []
-    for post, notice_id in saved:
+    for post in posts:
         for user in subscribers:
             matched = match_keywords(post, user["keywords"])
             if matched:
-                matches.append(Match(user["user_id"], user.get("email"), post, notice_id, matched))
+                matches.append(Match(user["user_id"], user.get("email"), post, matched))
     return matches
 
 
@@ -86,27 +92,24 @@ def send_with_retry(to: str, subject: str, body: str) -> notice_mail.SendResult:
     return outcome
 
 
-def send_matches(board: Board, matches: Sequence[Match]) -> dict:
-    """반환: {sent, failed, duplicate}. duplicate = 이미 알림 기록이 있는 사용자·공지 (다른 게시판에서 보냄)."""
+def send_matches(board: Board, matches: Sequence[Match], state: NoticeState, today: date) -> dict:
+    """반환: {sent, failed, duplicate}. duplicate = 같은 공지를 이미 보낸 사용자 (다른 게시판에서 보냄)."""
     result = {"sent": 0, "failed": 0, "duplicate": 0}
     for match in matches:
-        notif_id = notif_repo.create_pending_notification(match.user_id, "NOTICE", match.notice_id,
-                                                          match.matched_keywords)
-        if notif_id is None:
+        key = notice_key(match.post)
+        if state.was_sent(match.user_id, key):
             result["duplicate"] += 1
             continue
         if not match.email:
-            notif_repo.mark_notification_failed(notif_id, "수신자 이메일 없음", permanent=True)
             result["failed"] += 1
             continue
         subject, body = build_mail(board.name, match.post, match.matched_keywords)
         outcome = send_with_retry(match.email, subject, body)
         if outcome.ok:
-            notif_repo.mark_notification_sent(notif_id)
+            state.mark_sent(match.user_id, key, today)
             result["sent"] += 1
         else:
-            notif_repo.mark_notification_failed(notif_id, outcome.error or "발송 실패", permanent=outcome.permanent)
             result["failed"] += 1
-            logger.warning("알림 발송 실패: user=%s board=%s notice=%s error=%s",
-                           match.user_id, board.board_id, match.notice_id, outcome.error)
+            logger.warning("알림 발송 실패: user=%s board=%s url=%s error=%s",
+                           match.user_id, board.board_id, match.post.url, outcome.error)
     return result

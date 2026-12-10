@@ -30,13 +30,6 @@ class Board:
             return "faculty"
         return "school"
 
-    @property
-    def tag(self) -> dict:
-        """DB notice_tag 한 줄: 이 게시판에 실린 공지가 누구에게 보이는지."""
-        scope = {"school": "SCHOOL", "faculty": "COLLEGE", "dept": "DEPT"}[self.scope]
-        return {"scope": scope, "faculty_id": self.faculty_id if scope == "COLLEGE" else None,
-                "dept_id": self.dept_id if scope == "DEPT" else None}
-
     @classmethod
     def from_row(cls, row: dict) -> "Board":
         return cls(
@@ -61,11 +54,11 @@ class PostRef:
 
 @dataclass
 class CrawledPost:
-    """상세 페이지까지 수집한 글. services/notice_store.py 가 DB notice 로 저장한다."""
+    """상세 페이지까지 수집한 글. DB에 저장하지 않고 캘린더로 넘긴 뒤 버린다 (services/calendar_handoff.py)."""
     board_id: int
     article_no: int | None
     is_pinned: bool
-    post_key: str                # "n:<DB article_no>" (번호 없는 글은 제목 해시로 만든 음수)
+    post_key: str                # "n:<글 번호>" (번호 없는 글은 제목 해시로 만든 음수)
     category: str
     title: str
     body_text: str               # 본문 영역을 찾지 못하면 "" (제목·말머리로만 매칭)

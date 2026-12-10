@@ -40,7 +40,7 @@ def title_hash(title: str) -> str:
 
 
 def storage_article_no(ref: PostRef) -> int:
-    """DB notice_posting.article_no (게시판 안에서 글 식별, 정수). 글 번호가 없는 글(영상학과의 번호 칸이 빈 글 등)은
+    """게시판 안에서 글을 알아보는 정수 (캘린더 noticeId, '이미 본 글' 표시). 글 번호가 없는 글(영상학과의 번호 칸이 빈 글 등)은
     제목 해시로 만든 음수를 쓴다. 진짜 글 번호는 양수라 겹치지 않는다."""
     if ref.article_no is not None:
         return ref.article_no
@@ -52,10 +52,10 @@ def make_post_key(ref: PostRef) -> str:
     return f"n:{storage_article_no(ref)}"
 
 
-# 아래 세 값은 DB 담당의 임시 크롤러(scripts/load_notices.py)와 같은 방식으로 만든다.
-# 두 수집기가 같은 DB에 쓰더라도 같은 공지를 같은 공지로 알아보게 하려는 것.
+# 아래 세 값은 여러 게시판에 올라온 같은 공지를 알아보는 데 쓴다 (알림 메일을 한 번만 보내려고).
+# 계산 방식은 DB 담당의 scripts/load_notices.py 와 같다.
 def title_norm(title: str) -> str:
-    """DB notice.title_norm. 앞의 [말머리]들 제거, 공백 하나로, 영문 소문자."""
+    """비교용 제목. 앞의 [말머리]들 제거, 공백 하나로, 영문 소문자."""
     stripped = re.sub(r"^(\s*\[[^\]]*\])+", "", title or "")
     return re.sub(r"\s+", " ", stripped).strip().lower()
 
@@ -65,18 +65,18 @@ def _sha(*parts: str) -> str:
 
 
 def dup_key(category: str, title: str) -> str:
-    """DB notice.dup_key. 다른 게시판에 같은 공지가 올라왔는지 찾는 후보 키 (말머리 + 정규화 제목)."""
+    """다른 게시판에 같은 공지가 올라왔는지 찾는 후보 키 (말머리 + 정규화 제목)."""
     return _sha(category or "", title_norm(title))[:32]
 
 
 def content_hash(title: str, body: str) -> str:
-    """DB notice.content_hash / notice_posting.content_hash. 제목 + 저장하는 본문."""
+    """제목 + 본문 해시."""
     return _sha(title, body)
 
 
 def validate_post(post: CrawledPost, board: Board, today: date) -> str | None:
-    """저장·알림해도 되는 글이면 None, 아니면 제외 사유 (NFR-REL-03).
-    게시일을 못 읽은 글은 빼지 않는다 (저장할 때 수집일로 채움). 날짜 때문에 공지를 놓치지 않게."""
+    """넘기고 알림해도 되는 글이면 None, 아니면 제외 사유 (NFR-REL-03).
+    게시일을 못 읽은 글은 빼지 않는다. 날짜 때문에 공지를 놓치지 않게."""
     if not post.title.strip():
         return "제목 없음"
     if not post.url:
