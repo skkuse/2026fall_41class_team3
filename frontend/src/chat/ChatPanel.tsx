@@ -1,5 +1,5 @@
 import { MapPin, Send } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { applyMapArtifacts } from "../map/artifacts";
 import { CAMPUSES } from "../map/campus";
 import type { CampusId, MapMarker } from "../map/types";
@@ -11,7 +11,7 @@ import {
   postChat,
 } from "./api";
 
-type Message = {
+export type ChatMessage = {
   id: string;
   role: "user" | "agent";
   text: string;
@@ -21,7 +21,7 @@ type Message = {
 
 const timeLabel = new Intl.DateTimeFormat("ko-KR", { timeStyle: "short" });
 const suggestedQuestions = [
-  "근처 카페 추천해 줘",
+  "근처 카페 추천해줘",
   "캠퍼스 근처 점심 먹을 곳 찾아줘",
 ];
 
@@ -30,10 +30,16 @@ type Props = {
   onCampusChange: (campus: CampusId) => void;
   visible: boolean;
   savedConversationId?: string;
+  mapMessages?: ChatMessage[];
   onSendingChange: (sending: boolean) => void;
   onConversationSaved: (id: string) => void;
   onFirstMessage: (text: string) => void;
-  onOpenPlace: (place: MapMarker, results: MapMarker[]) => void;
+  onOpenPlace: (
+    place: MapMarker,
+    results: MapMarker[],
+    conversationId: string | undefined,
+    messages: ChatMessage[],
+  ) => void;
 };
 
 export default function ChatPanel({
@@ -41,15 +47,27 @@ export default function ChatPanel({
   onCampusChange,
   visible,
   savedConversationId,
+  mapMessages,
   onSendingChange,
   onConversationSaved,
   onFirstMessage,
   onOpenPlace,
 }: Props) {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [localMessages, setMessages] = useState<ChatMessage[]>([]);
+  const messages = useMemo(
+    () =>
+      mapMessages
+        ? [...mapMessages, ...localMessages].sort(
+            (a, b) => a.at.getTime() - b.at.getTime(),
+          )
+        : localMessages,
+    [mapMessages, localMessages],
+  );
   const [draft, setDraft] = useState("");
   const [conversationId, setConversationId] = useState(savedConversationId);
-  const [historyLoaded, setHistoryLoaded] = useState(!savedConversationId);
+  const [historyLoaded, setHistoryLoaded] = useState(
+    !savedConversationId || Boolean(mapMessages),
+  );
   const [historyError, setHistoryError] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -179,7 +197,7 @@ export default function ChatPanel({
                 }
               >
                 {role === "user" ? (
-                  <p className="m-0 max-w-[85%] rounded-[22px] bg-[#5e957f] px-3.5 py-2 text-sm leading-5 wrap-break-word whitespace-pre-wrap text-white">
+                  <p className="m-0 max-w-[85%] rounded-[22px] bg-chat-accent px-3.5 py-2 text-sm leading-5 wrap-break-word whitespace-pre-wrap text-white">
                     {text}
                   </p>
                 ) : (
@@ -196,7 +214,14 @@ export default function ChatPanel({
                           <li key={place.place_id}>
                             <button
                               type="button"
-                              onClick={() => onOpenPlace(place, places)}
+                              onClick={() =>
+                                onOpenPlace(
+                                  place,
+                                  places,
+                                  conversationId,
+                                  messages,
+                                )
+                              }
                               className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-[#dae6df] bg-white px-3 py-2 text-left text-sm text-[#34614f] hover:bg-[#f3f8f5]"
                             >
                               <MapPin
@@ -260,7 +285,7 @@ export default function ChatPanel({
       <div className="mx-auto w-full max-w-[960px] shrink-0 px-[clamp(12px,5vw,40px)]">
         <form
           onSubmit={submit}
-          className="grid shrink-0 gap-1 rounded-[18px] border border-[#d7d5d2] p-4 focus-within:border-[#5e957f] sm:px-5 sm:py-4"
+          className="grid shrink-0 gap-1 rounded-[18px] border border-[#d7d5d2] p-4 focus-within:border-chat-accent sm:px-5 sm:py-4"
         >
           <textarea
             ref={composer}
@@ -280,7 +305,7 @@ export default function ChatPanel({
             }}
             aria-label="채팅 메시지"
             placeholder="학교 생활에 대해 궁금한 것을 알려주세요."
-            className="w-full resize-none appearance-none border-0 bg-transparent p-0 text-[15px] leading-7 outline-none placeholder:text-[#757371] sm:text-[17px]"
+            className="w-full resize-none appearance-none border-0 bg-transparent p-0 text-[15px] leading-7 [font-family:'Pretendard_Chat',sans-serif] outline-none placeholder:text-[#757371] sm:text-[17px]"
           />
           <div className="flex items-center justify-between gap-2">
             <div
@@ -294,7 +319,7 @@ export default function ChatPanel({
                   type="button"
                   aria-pressed={campus === id}
                   onClick={() => onCampusChange(id)}
-                  className="min-h-8 cursor-pointer rounded-full border-0 bg-transparent px-2.5 text-xs font-medium whitespace-nowrap text-[#403e3c] hover:bg-[#f2f1ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5e957f] aria-pressed:bg-[#343331] aria-pressed:text-white"
+                  className="min-h-8 cursor-pointer rounded-full border-0 bg-transparent px-2.5 text-xs font-medium whitespace-nowrap text-[#403e3c] hover:bg-[#f2f1ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chat-accent aria-pressed:bg-[#343331] aria-pressed:text-white"
                 >
                   {id}
                 </button>
@@ -304,7 +329,7 @@ export default function ChatPanel({
               type="submit"
               disabled={!canSend}
               aria-label="메시지 보내기"
-              className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-[#5e957f] text-white hover:bg-[#487d68] disabled:cursor-default disabled:opacity-55"
+              className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-chat-accent text-white hover:bg-chat-accent-hover disabled:cursor-default disabled:opacity-55"
             >
               <Send className="size-4" aria-hidden="true" />
             </button>

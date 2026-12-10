@@ -1,42 +1,29 @@
-// 임시 개발용 채팅 패널. 총괄 FE의 ChatPanel이 들어오면 이 폴더와 함께 지운다.
+import { Send } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "../../components/ui/button";
 import { cn } from "../../lib/utils";
 import type { SendMessage } from "../MapChatView";
-import type { CampusId, LatLng } from "../types";
 import { MAX_MESSAGE_LEN } from "../../chat/api";
 
-export type DevChatMessage =
-  | {
-      id: string;
-      role: "user";
-      text: string;
-      campus: CampusId;
-      location?: LatLng;
-    }
-  | { id: string; role: "agent"; text: string; artifacts: string }
-  | { id: string; role: "error"; text: string };
+export type DevChatMessage = {
+  id: string;
+  role: "user" | "agent" | "error";
+  text: string;
+};
 
 type DevChatPanelProps = {
   messages: DevChatMessage[];
   sending: boolean;
-  conversationId: string | null;
   send: SendMessage;
   onNewConversation: () => void;
-  /** mock 버튼 등 개발용 도구. 접어서 아래에 둔다. */
   tools: ReactNode;
 };
-
-const formatLocation = (location?: LatLng) =>
-  location ? `${location.lat.toFixed(6)}, ${location.lng.toFixed(6)}` : "없음";
 
 export default function DevChatPanel({
   messages,
   sending,
-  conversationId,
   send,
   onNewConversation,
-  tools,
 }: DevChatPanelProps) {
   const [draft, setDraft] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
@@ -55,12 +42,8 @@ export default function DevChatPanel({
   }
 
   return (
-    <div className="flex h-full flex-col text-[13px]">
-      <div className="flex items-center justify-between gap-2 border-0 border-b border-solid border-border bg-[#fff8e6] px-4 py-1.5 text-[11px] text-[#6b5a2a]">
-        <span>
-          개발용 실제 채팅 · 대화{" "}
-          {conversationId ? conversationId.slice(0, 8) : "새로 시작"}
-        </span>
+    <div className="flex h-full flex-col">
+      <div className="flex shrink-0 justify-end px-3 pt-2">
         <Button
           type="button"
           size="xs"
@@ -73,14 +56,24 @@ export default function DevChatPanel({
         </Button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-3 [scrollbar-color:#bebeba_transparent] [scrollbar-width:thin]">
         {messages.length === 0 && (
-          <p className="m-0 text-muted-foreground">
-            예: "근처 김밥집 알려줘". 보낼 때 지금 지도 중심이 location으로 함께
-            갑니다.
-          </p>
+          <div className="grid flex-1 place-items-center text-center">
+            <div>
+              <h4 className="m-0 text-lg font-semibold tracking-tight text-[#28463a]">
+                안녕하세요, SKKU MATE예요!
+              </h4>
+              <p className="mb-0 mt-2 text-sm leading-6 text-[#706e6b]">
+                지도에서 찾고 싶은 장소를 알려주세요.
+              </p>
+            </div>
+          </div>
         )}
-        <ol className="m-0 grid list-none gap-2.5 p-0">
+        <ol
+          aria-label="지도 채팅 메시지"
+          aria-live="polite"
+          className="m-0 grid shrink-0 list-none gap-4 p-0"
+        >
           {messages.map((message) => (
             <li
               key={message.id}
@@ -93,26 +86,21 @@ export default function DevChatPanel({
             >
               <p
                 className={cn(
-                  "m-0 max-w-[90%] rounded-xl px-3 py-2 break-keep wrap-break-word whitespace-pre-wrap",
-                  message.role === "user" && "bg-primary text-white",
-                  message.role === "agent" && "bg-secondary text-[#24332d]",
-                  message.role === "error" &&
-                    "border border-solid border-destructive/40 bg-white text-destructive",
+                  "m-0 max-w-[90%] text-sm leading-6 wrap-break-word whitespace-pre-wrap",
+                  message.role === "user" &&
+                    "rounded-[22px] bg-chat-accent px-3.5 py-2 text-white",
+                  message.role === "agent" && "text-[#191d1b]",
+                  message.role === "error" && "text-destructive",
                 )}
                 role={message.role === "error" ? "alert" : undefined}
               >
                 {message.text}
               </p>
-              <span className="text-[11px] text-muted-foreground">
-                {message.role === "user" &&
-                  `campus ${message.campus} · location ${formatLocation(message.location)}`}
-                {message.role === "agent" && message.artifacts}
-              </span>
             </li>
           ))}
           {sending && (
-            <li className="text-muted-foreground" role="status">
-              답변을 기다리는 중… (최대 65초)
+            <li className="text-sm text-[#706e6b]" role="status">
+              답변을 작성하고 있어요…
             </li>
           )}
         </ol>
@@ -120,7 +108,7 @@ export default function DevChatPanel({
       </div>
 
       <form
-        className="grid gap-1.5 border-0 border-t border-solid border-border px-3 py-2.5"
+        className="mx-3 mb-3 grid shrink-0 gap-1 rounded-[18px] border border-solid border-[#d7d5d2] bg-white p-3 focus-within:border-chat-accent"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
@@ -128,11 +116,11 @@ export default function DevChatPanel({
       >
         <div className="flex items-end gap-2">
           <textarea
-            className="min-h-9 flex-1 resize-none rounded-md border border-solid border-border bg-white px-2.5 py-2 font-[inherit] text-[13px] outline-none focus:border-primary"
+            className="min-w-0 flex-1 resize-none appearance-none border-0 bg-transparent p-0 text-sm leading-6 [font-family:'Pretendard_Chat',sans-serif] outline-none placeholder:text-[#757371]"
             rows={2}
             value={draft}
             maxLength={MAX_MESSAGE_LEN}
-            placeholder="메시지 입력 (Enter 보내기, Shift+Enter 줄 바꿈)"
+            placeholder="근처에서 찾고 싶은 장소를 알려주세요."
             aria-label="메시지"
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
@@ -147,14 +135,14 @@ export default function DevChatPanel({
               }
             }}
           />
-          <Button
+          <button
             type="submit"
-            size="sm"
-            className="cursor-pointer"
+            aria-label="메시지 보내기"
+            className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-chat-accent text-white hover:bg-chat-accent-hover disabled:cursor-default disabled:opacity-55"
             disabled={!canSend}
           >
-            보내기
-          </Button>
+            <Send className="size-4" aria-hidden="true" />
+          </button>
         </div>
         {tooLong && (
           <span className="text-[11px] text-destructive">
@@ -163,12 +151,14 @@ export default function DevChatPanel({
         )}
       </form>
 
+      {/* 개발용 mock 메뉴가 다시 필요하면 tools를 받아 이 블록을 복원한다.
       <details className="border-0 border-t border-solid border-border px-4 py-2 text-muted-foreground">
         <summary className="cursor-pointer text-[12px]">
           (개발용) mock 응답 적용
         </summary>
         <div className="mt-2 max-h-56 overflow-y-auto">{tools}</div>
       </details>
+      */}
     </div>
   );
 }

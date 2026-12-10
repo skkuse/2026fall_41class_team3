@@ -1,5 +1,4 @@
 import { ApiError, request } from "../lib/http";
-import { toMapArtifact } from "../map/artifacts";
 import type { CampusId, LatLng } from "../map/types";
 
 export const MAX_MESSAGE_LEN = 2000;
@@ -63,18 +62,4 @@ export function chatErrorMessage(error: unknown): string {
   if (error.status === 404)
     return "대화를 찾지 못해 새 대화로 바꿨어요. 다시 보내 주세요.";
   return `${error.message} (${error.status} ${error.body.code ?? ""})`.trim();
-}
-
-export function describeArtifacts(artifacts: unknown): string {
-  const maps = Array.isArray(artifacts)
-    ? artifacts.map(toMapArtifact).filter((artifact) => artifact !== null)
-    : [];
-  if (maps.length === 0) return "지도 artifact 없음 → 마커 유지";
-  const places = maps.reduce(
-    (sum, artifact) => sum + artifact.places.length,
-    0,
-  );
-  if (places === 0) return "빈 결과 → 마커 모두 지움";
-  const labels = [...new Set(maps.map((artifact) => artifact.center.label))];
-  return `지도 artifact ${maps.length}개, 장소 ${places}곳 (${labels.join(", ")})`;
 }

@@ -54,7 +54,14 @@ export default function MapChatView({
   renderChatPanel,
 }: MapChatViewProps) {
   const [mapHandle, setMapHandle] = useState<MapHandle | null>(null);
-  const [chatOpen, setChatOpen] = useState(initialChatOpen);
+  const [chatOpen, setChatOpen] = useState(
+    () => Boolean(placeToOpen) || initialChatOpen(),
+  );
+  const [openedPlace, setOpenedPlace] = useState(placeToOpen);
+  if (openedPlace !== placeToOpen) {
+    setOpenedPlace(placeToOpen);
+    if (placeToOpen) setChatOpen(true);
+  }
   const [myLikesOpen, setMyLikesOpen] = useState(false);
 
   // 401: 내 좋아요 창을 닫고 로그인 창을 연다. 하트 상태는 바꾸지 않는다.

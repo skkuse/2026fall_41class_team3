@@ -12,6 +12,7 @@ import { AppModal } from "./components/AppModal";
 import { Button } from "./components/ui/button";
 import {
   ChevronDown,
+  GraduationCap,
   Info,
   MessageSquare,
   Plus,
@@ -28,7 +29,8 @@ import {
   getChatConversations,
   isConversationNotFound,
 } from "./chat/api";
-import ChatPanel from "./chat/ChatPanel";
+import ChatPanel, { type ChatMessage } from "./chat/ChatPanel";
+import type { MapChatRequest } from "./map/dev/MapDevHarness";
 import type { MapMarker } from "./map/types";
 import { useCampus } from "./map/campus";
 import { getCalendarReturn, returnKey } from "./calendar/googleReturn";
@@ -40,8 +42,8 @@ const pageLoading = "h-[calc(100dvh-64px)] max-[600px]:h-[calc(100dvh-58px)]";
 
 const loginButton =
   "min-w-[76px] cursor-pointer rounded-[5px] border-0 bg-[#18212d] px-3.5 py-2 text-[12px] text-white transition-colors duration-150 hover:bg-[#2b394a] disabled:opacity-60 max-[600px]:min-w-[66px]";
-const tabIcon =
-  "size-[18px] shrink-0 fill-none stroke-current [stroke-width:1.7] [stroke-linecap:round] [stroke-linejoin:round]";
+const brandIconColor = "text-[#53625d]";
+const inactiveSidebarIconColor = "text-[#d7d9d8]";
 const confirmationModal =
   "max-w-[min(420px,calc(100%-2rem))] gap-7 rounded-2xl p-[clamp(24px,6vw,32px)] text-[#111] [&_[data-slot=dialog-description]]:m-0";
 const cancelButton =
@@ -51,6 +53,7 @@ type ChatTab = {
   id: string;
   title?: string;
   savedId?: string;
+  mapMessages?: ChatMessage[];
   restoreId?: string;
   savedBy?: number;
   sending?: boolean;
@@ -84,31 +87,19 @@ const tabs: { id: Tab; label: string }[] = [
   { id: "calendar", label: "학과 일정" },
 ];
 
-function TabIcon({ tab }: { tab: Tab }) {
-  if (tab === "chat") {
-    return (
-      <svg className={tabIcon} viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M5 5.75A2.75 2.75 0 0 1 7.75 3h8.5A2.75 2.75 0 0 1 19 5.75v7.5A2.75 2.75 0 0 1 16.25 16H11l-4.5 3v-3.2A2.75 2.75 0 0 1 5 13.25z" />
-        <path d="M8.5 8.5h7M8.5 11.5h4" />
-      </svg>
-    );
-  }
+const tabIconFiles: Record<Tab, string> = {
+  chat: "chat-ai.svg",
+  map: "map.svg",
+  calendar: "calendar.svg",
+};
 
-  if (tab === "map") {
-    return (
-      <svg className={tabIcon} viewBox="0 0 24 24" aria-hidden="true">
-        <path d="m3.5 6 5-2 7 2 5-2v14l-5 2-7-2-5 2z" />
-        <path d="M8.5 4v14M15.5 6v14" />
-        <path d="M12 9.5a2 2 0 1 0-4 0c0 1.5 2 3.5 2 3.5s2-2 2-3.5Z" />
-      </svg>
-    );
-  }
-
+function TabIcon({ tab, selected, collapsed }: { tab: Tab; selected: boolean; collapsed: boolean }) {
   return (
-    <svg className={tabIcon} viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="4" y="5" width="16" height="15" rx="2" />
-      <path d="M8 3v4M16 3v4M4 10h16M8 14h2M14 14h2M8 17h2" />
-    </svg>
+    <span
+      className={`shrink-0 bg-current mask-contain mask-center mask-no-repeat ${collapsed ? "opacity-100" : "opacity-55"} ${tab === "calendar" ? "size-[18px]" : "size-4"} ${selected ? brandIconColor : inactiveSidebarIconColor}`}
+      style={{ maskImage: `url("${import.meta.env.BASE_URL}${tabIconFiles[tab]}")` }}
+      aria-hidden="true"
+    />
   );
 }
 
@@ -136,6 +127,7 @@ function App() {
     activeTab === "chat" &&
     chatTabs.some(({ id, title }) => id === activeChatId && !title);
   const [mapMarkers, setMapMarkers] = useState<MapMarker[]>([]);
+  const [mapChatRequest, setMapChatRequest] = useState<MapChatRequest>();
   const [placeToOpen, setPlaceToOpen] = useState<{ id: string }>();
   const [mapVisited, setMapVisited] = useState(false);
   const [session, setSession] = useState<Session>();
@@ -230,6 +222,7 @@ function App() {
   }, [departmentId]);
 
   const clearChats = useCallback(() => {
+    setMapChatRequest(undefined);
     setChatToDelete(undefined);
     chatInteracted.current = false;
     const freshChat = { id: crypto.randomUUID() };
@@ -351,9 +344,7 @@ function App() {
           href="/"
           aria-label="SKKU MATE 홈"
         >
-          <span className="text-[13px] text-[#53625d]" aria-hidden="true">
-            ◆
-          </span>
+          <GraduationCap className={`size-[18px] shrink-0 ${brandIconColor}`} aria-hidden="true" />
           <span>SKKU MATE</span>
         </a>
         <div className="flex min-w-0 items-center gap-2.5">
@@ -407,11 +398,11 @@ function App() {
 
       <div className="flex min-h-[calc(100vh-64px)] flex-1 max-[600px]:min-h-[calc(100vh-58px)]">
         <aside
-          className={`shrink-0 bg-[#5b9982] py-[18px] transition-[width,flex-basis] duration-[180ms] max-[600px]:w-[62px] max-[600px]:px-[7px] max-[600px]:py-3.5 ${isCollapsed ? "w-[68px] px-[9px]" : "w-[190px] px-3"}`}
+          className={`shrink-0 bg-[#376b5a] py-[18px] transition-[width,flex-basis] duration-[180ms] max-[600px]:w-[62px] max-[600px]:px-[7px] max-[600px]:py-3.5 ${isCollapsed ? "w-[68px] px-[9px]" : "w-[190px] px-3"}`}
           aria-label="주 메뉴"
         >
           <button
-            className={`mb-3 flex h-9 w-full cursor-pointer items-center rounded-[5px] border-0 bg-transparent text-[18px] text-[#183b31] hover:bg-white/12 max-[600px]:justify-center max-[600px]:px-0 ${isCollapsed ? "justify-center px-0" : "justify-end px-3"}`}
+            className={`mb-3 flex h-9 w-full cursor-pointer items-center rounded-[5px] border-0 bg-transparent text-[18px] font-semibold ${inactiveSidebarIconColor} hover:bg-white/12 max-[600px]:justify-center max-[600px]:px-0 ${isCollapsed ? "justify-center px-0" : "justify-end px-3"}`}
             type="button"
             aria-label={isCollapsed ? "메뉴 펼치기" : "메뉴 접기"}
             aria-expanded={!isCollapsed}
@@ -427,7 +418,7 @@ function App() {
                 <Fragment key={tab.id}>
                   <div className="relative">
                     <button
-                      className={`flex min-h-[42px] w-full cursor-pointer items-center gap-3 overflow-hidden rounded-md border-0 text-left text-[13px] whitespace-nowrap transition-colors duration-[140ms] max-[600px]:justify-center max-[600px]:px-0 ${isCollapsed ? "justify-center px-0" : "px-3"} ${hasChatMenu ? "pr-9 max-[600px]:pr-5" : ""} ${activeTab === tab.id ? "bg-white text-[#34443e] shadow-[0_2px_6px_rgba(22,56,44,0.12)]" : "bg-transparent text-white hover:bg-white/16"}`}
+                      className={`flex min-h-[42px] w-full cursor-pointer items-center gap-3 overflow-hidden rounded-md border-0 text-left text-[14px] font-semibold whitespace-nowrap transition-colors duration-[140ms] max-[600px]:justify-center max-[600px]:px-0 ${isCollapsed ? "justify-center px-0" : "px-3"} ${hasChatMenu ? "pr-9 max-[600px]:pr-5" : ""} ${activeTab === tab.id ? "bg-white text-[#34443e] shadow-[0_2px_6px_rgba(22,56,44,0.12)]" : "bg-transparent text-white hover:bg-white/16"}`}
                       type="button"
                       aria-label={tab.label}
                       aria-current={activeTab === tab.id ? "page" : undefined}
@@ -438,7 +429,7 @@ function App() {
                         if (tab.id === "map") setMapVisited(true);
                       }}
                     >
-                      <TabIcon tab={tab.id} />
+                      <TabIcon tab={tab.id} selected={activeTab === tab.id} collapsed={isCollapsed} />
                       <span
                         className={
                           isCollapsed ? "hidden" : "truncate max-[600px]:hidden"
@@ -456,10 +447,10 @@ function App() {
                         aria-expanded={chatMenuOpen}
                         aria-controls="chat-sidebar-items"
                         onClick={() => setChatMenuOpen((open) => !open)}
-                        className={`absolute top-1/2 right-1 flex h-8 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent max-[600px]:right-0 max-[600px]:w-5 ${activeTab === "chat" ? "text-[#34443e] hover:bg-black/8" : "text-white hover:bg-white/16"}`}
+                        className={`absolute top-1/2 right-1 flex h-8 w-7 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent max-[600px]:right-0 max-[600px]:w-5 ${activeTab === "chat" ? brandIconColor : inactiveSidebarIconColor} ${activeTab === "chat" ? "hover:bg-black/8" : "hover:bg-white/16"}`}
                       >
                         <ChevronDown
-                          className={`size-4 transition-transform ${chatMenuOpen ? "" : "-rotate-90"}`}
+                          className={`size-3.5 opacity-55 transition-transform ${chatMenuOpen ? "" : "-rotate-90"}`}
                           aria-hidden="true"
                         />
                       </button>
@@ -477,9 +468,9 @@ function App() {
                         aria-label="새 대화"
                         aria-current={newChatSelected ? "true" : undefined}
                         title="새 대화"
-                        className="ml-3 flex min-h-9 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-3 text-left text-xs font-semibold text-white hover:bg-white/16 aria-current:bg-white aria-current:text-[#453d36] max-[600px]:ml-0 max-[600px]:justify-center max-[600px]:px-0"
+                        className="ml-3 flex min-h-9 cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent px-3 text-left text-[13px] font-semibold text-white hover:bg-white/16 aria-current:bg-white aria-current:text-[#453d36] max-[600px]:ml-0 max-[600px]:justify-center max-[600px]:px-0"
                       >
-                        <Plus className="size-4 shrink-0" aria-hidden="true" />
+                        <Plus className={`size-3.5 shrink-0 opacity-55 ${newChatSelected ? brandIconColor : inactiveSidebarIconColor}`} aria-hidden="true" />
                         <span className="max-[600px]:hidden">새 대화</span>
                       </button>
                       {userId !== undefined && historyErrorUser === userId && (
@@ -512,10 +503,11 @@ function App() {
                                     aria-label={title}
                                     aria-current={selected ? "true" : undefined}
                                     title={title}
-                                    className={`flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md border-0 pr-9 pl-3 text-left text-xs max-[600px]:justify-start max-[600px]:px-1.5 ${selected ? "bg-white text-[#453d36]" : "bg-transparent text-white hover:bg-white/16"}`}
+                                    className={`flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md border-0 pr-9 pl-3 text-left text-[13px] font-medium max-[600px]:justify-start max-[600px]:px-1.5 ${selected ? "bg-white text-[#453d36]" : "bg-transparent text-white hover:bg-white/16"}`}
                                   >
                                     <MessageSquare
-                                      className="size-4 shrink-0"
+                                      className={`size-3.5 shrink-0 opacity-55 ${selected ? brandIconColor : inactiveSidebarIconColor}`}
+                                      strokeWidth={2.25}
                                       aria-hidden="true"
                                     />
                                     <span className="truncate max-[600px]:hidden">
@@ -530,7 +522,7 @@ function App() {
                                       setDeleteChatError("");
                                       setChatToDelete(chat);
                                     }}
-                                    className={`pointer-events-none absolute top-1/2 right-1 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md border-0 bg-transparent opacity-0 transition-opacity hover:bg-black/10 focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 disabled:invisible [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 max-[600px]:right-0 max-[600px]:w-5 ${selected ? "text-[#453d36]" : "text-white"}`}
+                                    className={`pointer-events-none absolute top-1/2 right-1 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md border-0 bg-transparent opacity-0 transition-opacity hover:bg-black/10 focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 disabled:invisible [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 max-[600px]:right-0 max-[600px]:w-5 ${selected ? brandIconColor : inactiveSidebarIconColor}`}
                                   >
                                     <Trash2
                                       className="size-4"
@@ -554,7 +546,7 @@ function App() {
           className="min-w-0 flex-1 bg-white"
           aria-label={`${tabs.find((tab) => tab.id === activeTab)?.label} 화면`}
         >
-          {chatTabs.map(({ id, restoreId }) => {
+          {chatTabs.map(({ id, restoreId, mapMessages }) => {
             const visible = activeTab === "chat" && activeChatId === id;
             return (
               <div key={id} hidden={!visible}>
@@ -563,6 +555,7 @@ function App() {
                   onCampusChange={setCampus}
                   visible={visible}
                   savedConversationId={restoreId}
+                  mapMessages={mapMessages}
                   onSendingChange={(sending) => {
                     setChatTabs((current) =>
                       current.map((chat) =>
@@ -591,7 +584,10 @@ function App() {
                       ),
                     );
                   }}
-                  onOpenPlace={(place, results) => {
+                  onOpenPlace={(place, results, conversationId, messages) => {
+                    if (conversationId) {
+                      setMapChatRequest({ conversationId, messages });
+                    }
                     setCampus(place.campus);
                     setMapMarkers(results);
                     setPlaceToOpen({ id: place.place_id });
@@ -654,6 +650,28 @@ function App() {
                   mapMarkers={mapMarkers}
                   onMapMarkersChange={setMapMarkers}
                   placeToOpen={placeToOpen}
+                  chatRequest={mapChatRequest}
+                  onConversationSaved={(savedId, messages) => {
+                    setChatTabs((current) => {
+                      const existing = current.find((chat) => chat.savedId === savedId);
+                      if (existing) {
+                        return current.map((chat) => chat === existing ? {
+                          ...chat,
+                          savedBy: userId,
+                          mapMessages: [...(existing.mapMessages ?? []), ...messages],
+                        } : chat);
+                      }
+
+                      return [{
+                        id: savedId,
+                        restoreId: savedId,
+                        savedId,
+                        savedBy: userId,
+                        title: messages[0].text.replace(/\s+/g, " ").slice(0, 30),
+                        mapMessages: messages,
+                      }, ...current];
+                    });
+                  }}
                 />
               </Suspense>
             </div>
