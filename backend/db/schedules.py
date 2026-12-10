@@ -209,7 +209,7 @@ def get_processing_result(board_id: int, notice_id: str) -> dict | None:
 
 
 # ---------- Google 캘린더 연결 (명세 1.5·1.6, 6.2) ----------
-# OAuth state와 보류 중인 등록 대상(eventId 목록)은 DB가 아니라 Flask 세션에 두는 것을 제안한다.
+# OAuth state는 서버 메모리에서 검증하며 등록 대상 ID를 보류 저장하지 않는다.
 
 def save_google_tokens(user_id: int, access_token: str, expires_at: datetime | str,
                        refresh_token: str | None = None, google_account_id: str | None = None,
@@ -218,6 +218,8 @@ def save_google_tokens(user_id: int, access_token: str, expires_at: datetime | s
     exp = expires_at if isinstance(expires_at, str) else from_dt(expires_at)
     with session_scope() as s:
         g = s.get(GoogleConnection, user_id)
+        if g is not None and g.google_account_id and google_account_id and g.google_account_id != google_account_id:
+            raise ValueError("기존 Google 계정과 다른 계정으로 변경할 수 없습니다.")
         if g is None:
             g = GoogleConnection(user_id=user_id, connected_at=now())
             s.add(g)
@@ -237,7 +239,18 @@ def get_google_tokens(user_id: int) -> dict | None:
         if g is None:
             return None
         return {"access_token": decrypt_text(g.access_token_enc), "refresh_token": decrypt_text(g.refresh_token_enc),
-                "expires_at": g.token_expires_at, "connected_at": g.connected_at}
+                "expires_at": g.token_expires_at, "connected_at": g.connected_at,
+                "google_account_id": g.google_account_id}
+
+
+def invalidate_google_tokens(user_id: int) -> None:
+    """재연결을 요구하되 최초 Google 계정 식별자와 등록 기록은 유지한다."""
+    with session_scope() as s:
+        g = s.get(GoogleConnection, user_id)
+        if g is not None:
+            g.access_token_enc = encrypt_text("")
+            g.refresh_token_enc = None
+            g.token_expires_at = "1970-01-01T00:00:00Z"
 
 
 def delete_google_connection(user_id: int) -> bool:
@@ -255,12 +268,22 @@ def get_exported_events(user_id: int, event_ids: list[int] | None = None) -> dic
         return dict(s.execute(q).all())
 
 
-def record_export(user_id: int, event_id: int, google_event_id: str) -> None:
+def get_export_records(user_id: int, event_ids: list[int]) -> dict[int, dict]:
+    """Google 등록 성공 기록과 저장된 링크. 기존 ID 전용 조회 계약은 유지한다."""
+    with session_scope() as s:
+        rows = s.scalars(select(CalendarExport).where(
+            CalendarExport.user_id == user_id, CalendarExport.schedule_id.in_(set(event_ids))))
+        return {r.schedule_id: {"google_event_id": r.google_event_id, "html_link": r.html_link} for r in rows}
+
+
+def record_export(user_id: int, event_id: int, google_event_id: str, html_link: str | None = None) -> None:
     """Google 등록 성공 기록. 다시 넣으면 google_event_id를 바꾼다."""
     with session_scope() as s:
         c = s.get(CalendarExport, (user_id, event_id))
         if c is None:
             s.add(CalendarExport(user_id=user_id, schedule_id=event_id, google_event_id=google_event_id,
-                                 exported_at=now()))
+                                 html_link=html_link, exported_at=now()))
         else:
             c.google_event_id, c.exported_at = google_event_id, now()
+            if html_link is not None:
+                c.html_link = html_link
