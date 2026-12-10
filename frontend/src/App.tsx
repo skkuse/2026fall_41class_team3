@@ -34,6 +34,7 @@ import {
 import ChatPanel, { type ChatMessage } from "./chat/ChatPanel";
 import type { MapChatRequest } from "./map/dev/MapDevHarness";
 import type { MapMarker } from "./map/types";
+import { applyMapArtifacts } from "./map/artifacts";
 import { useCampus } from "./map/campus";
 import { getCalendarReturn, returnKey } from "./calendar/googleReturn";
 
@@ -132,6 +133,11 @@ function App() {
     activeTab === "chat" &&
     chatTabs.some(({ id, title }) => id === activeChatId && !title);
   const [mapMarkers, setMapMarkers] = useState<MapMarker[]>([]);
+  // 장소마다 마지막으로 본 하트·좋아요 수. 채팅 답에 보관한 장소는 응답 당시 값이라
+  // 장소 버튼으로 다시 열 때 이 값으로 덮는다 (지도에서 좋아요한 뒤 되돌아가지 않게).
+  const knownLikes = useRef(
+    new Map<string, Pick<MapMarker, "liked_by_me" | "like_count">>(),
+  );
   const [mapChatRequest, setMapChatRequest] = useState<MapChatRequest>();
   const [placeToOpen, setPlaceToOpen] = useState<{ id: string }>();
   const [mapVisited, setMapVisited] = useState(false);
@@ -150,6 +156,17 @@ function App() {
   const userId = user?.id;
   const [historyErrorUser, setHistoryErrorUser] = useState<number>();
   const [historyAttempt, setHistoryAttempt] = useState(0);
+
+  useEffect(() => {
+    for (const { place_id, liked_by_me, like_count } of mapMarkers) {
+      knownLikes.current.set(place_id, { liked_by_me, like_count });
+    }
+  }, [mapMarkers]);
+
+  // liked_by_me는 사용자마다 다르므로 계정이 바뀌면 버린다.
+  useEffect(() => {
+    knownLikes.current.clear();
+  }, [userId]);
 
   useEffect(() => {
     if (userId === undefined) return;
@@ -647,12 +664,24 @@ function App() {
                       ),
                     );
                   }}
+                  onMapArtifacts={(artifacts, sentCampus) => {
+                    // 어느 탭에서 받은 응답이든 같은 규칙으로 마커에 반영한다
+                    // (장소 교체, 빈 결과면 모두 지움, map artifact가 없으면 그대로).
+                    setMapMarkers((prev) =>
+                      applyMapArtifacts(prev, artifacts, sentCampus),
+                    );
+                  }}
                   onOpenPlace={(place, results, conversationId, messages) => {
                     if (conversationId) {
                       setMapChatRequest({ conversationId, messages });
                     }
                     setCampus(place.campus);
-                    setMapMarkers(results);
+                    setMapMarkers(
+                      results.map((result) => {
+                        const known = knownLikes.current.get(result.place_id);
+                        return known ? { ...result, ...known } : result;
+                      }),
+                    );
                     setPlaceToOpen({ id: place.place_id });
                     setMapVisited(true);
                     setActiveTab("map");

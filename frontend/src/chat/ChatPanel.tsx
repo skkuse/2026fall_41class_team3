@@ -34,6 +34,8 @@ type Props = {
   onSendingChange: (sending: boolean) => void;
   onConversationSaved: (id: string) => void;
   onFirstMessage: (text: string) => void;
+  /** 응답의 artifacts를 지도 마커에 반영한다 (campus는 보낸 시점의 값). */
+  onMapArtifacts: (artifacts: unknown, campus: CampusId) => void;
   onOpenPlace: (
     place: MapMarker,
     results: MapMarker[],
@@ -51,8 +53,17 @@ export default function ChatPanel({
   onSendingChange,
   onConversationSaved,
   onFirstMessage,
+  onMapArtifacts,
   onOpenPlace,
 }: Props) {
+  // 로그아웃 등으로 이 대화가 사라진 뒤 도착한 응답은 지도에 반영하지 않는다.
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [localMessages, setMessages] = useState<ChatMessage[]>([]);
   const messages = useMemo(
     () =>
@@ -137,6 +148,7 @@ export default function ChatPanel({
           places: applyMapArtifacts([], response.artifacts, campus),
         },
       ]);
+      if (mounted.current) onMapArtifacts(response.artifacts, campus);
     } catch (cause) {
       if (isConversationNotFound(cause)) setConversationId(undefined);
       setDraft((current) => current || text);
