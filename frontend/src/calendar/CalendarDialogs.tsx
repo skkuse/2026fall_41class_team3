@@ -154,7 +154,7 @@ export function DepartmentSelector({
   );
 }
 
-const googleCalendarEnabled = false;
+const googleCalendarEnabled = true;
 
 const uncertain =
   "등록 결과를 확인하지 못했습니다. Google Calendar에서 일정이 추가됐는지 확인한 후, 없다면 다시 시도해 주세요.";
@@ -220,7 +220,7 @@ export function EventDetail({
     }
   }
 
-  const image = webUrl(event.imageUrl);
+  const image = webUrl(event.imageUrl, window.location.origin);
   const source = webUrl(event.sourceUrl);
   return (
     <AppModal

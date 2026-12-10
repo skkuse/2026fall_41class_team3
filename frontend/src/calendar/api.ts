@@ -107,10 +107,10 @@ export const exportEvent = (id: number) =>
     body: JSON.stringify({ eventIds: [id] }),
   });
 
-export function webUrl(value: string | null) {
+export function webUrl(value: string | null, base?: string) {
   if (!value) return undefined;
   try {
-    const url = new URL(value);
+    const url = new URL(value, base);
     if (url.protocol === "https:" || url.protocol === "http:") return url.href;
   } catch {
     /* Ignore malformed URLs from the API. */

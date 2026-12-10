@@ -349,14 +349,20 @@ function App() {
 
   const googleNotice =
     googleStatus === "connected"
-      ? "Google 계정이 연결되었습니다. 일정 상세에서 추가 버튼을 다시 눌러 주세요."
+      ? "Google Calendar 연결이 완료되었습니다. 일정을 추가하려면 추가 버튼을 다시 눌러 주세요."
       : googleStatus === "denied"
         ? "Google 계정 연결이 취소되었습니다."
-        : googleStatus
-          ? "Google 계정을 연결하지 못했습니다."
-          : restored
-            ? "일정 상세에서 다시 추가해 Google 계정 연결 상태를 확인해 주세요."
-            : "";
+        : googleStatus === "account_mismatch"
+          ? "기존에 연결한 Google 계정으로 다시 연결해 주세요."
+          : googleStatus === "session_expired"
+            ? "서비스 로그인이 만료되었습니다. 다시 로그인한 뒤 Google Calendar를 연결해 주세요."
+            : googleStatus === "expired"
+              ? "Google 연결 요청이 만료되었거나 유효하지 않습니다. 추가 버튼을 눌러 다시 연결해 주세요."
+              : googleStatus
+                ? "Google 계정을 연결하지 못했습니다."
+                : restored
+                  ? "일정 상세에서 다시 추가해 Google 계정 연결 상태를 확인해 주세요."
+                  : "";
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [chatMenuOpen, setChatMenuOpen] = useState(true);
 

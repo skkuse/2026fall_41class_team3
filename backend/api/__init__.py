@@ -25,8 +25,10 @@ def register_api(app) -> None:
     from api.map_places import bp as map_places_bp
     from api.conversations import bp as conversations_bp
     from api.calendar import bp as calendar_bp
+    from api.google_calendar import bp as google_calendar_bp, init_google_calendar
 
     _configure_session(app)
     register_error_handlers(app)
-    for bp in (auth_bp, me_bp, catalog_bp, chat_bp, map_places_bp, conversations_bp, calendar_bp):
+    init_google_calendar(app)
+    for bp in (auth_bp, me_bp, catalog_bp, chat_bp, map_places_bp, conversations_bp, calendar_bp, google_calendar_bp):
         app.register_blueprint(bp)
