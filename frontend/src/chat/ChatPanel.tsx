@@ -1,8 +1,10 @@
 import { MapPin, Send } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { createPortal } from "react-dom";
+import { cn } from "../lib/utils";
 import { applyMapArtifacts } from "../map/artifacts";
 import { CAMPUSES } from "../map/campus";
-import type { CampusId, MapMarker } from "../map/types";
+import type { CampusId, LatLng, MapMarker } from "../map/types";
 import {
   chatErrorMessage,
   getChatMessages,
@@ -28,20 +30,22 @@ const suggestedQuestions = [
 type Props = {
   campus: CampusId;
   onCampusChange: (campus: CampusId) => void;
+  /** 채팅 탭이나 지도 팝업에 이 대화가 보이는지 */
   visible: boolean;
   savedConversationId?: string;
-  mapMessages?: ChatMessage[];
+  /**
+   * 지도 탭의 채팅 팝업 자리. 있으면 이 대화를 그 자리에 작게 그린다.
+   * 같은 컴포넌트가 그리는 자리만 옮기므로 메시지와 대화는 채팅 탭과 하나다.
+   */
+  mapSlot?: HTMLElement | null;
+  /** 지도 중심. 지도 팝업에서 보낼 때만 location으로 넣는다 (지도가 없으면 undefined). */
+  getLocation?: () => LatLng | undefined;
   onSendingChange: (sending: boolean) => void;
   onConversationSaved: (id: string) => void;
   onFirstMessage: (text: string) => void;
   /** 응답의 artifacts를 지도 마커에 반영한다 (campus는 보낸 시점의 값). */
   onMapArtifacts: (artifacts: unknown, campus: CampusId) => void;
-  onOpenPlace: (
-    place: MapMarker,
-    results: MapMarker[],
-    conversationId: string | undefined,
-    messages: ChatMessage[],
-  ) => void;
+  onOpenPlace: (place: MapMarker, results: MapMarker[]) => void;
 };
 
 export default function ChatPanel({
@@ -49,13 +53,15 @@ export default function ChatPanel({
   onCampusChange,
   visible,
   savedConversationId,
-  mapMessages,
+  mapSlot,
+  getLocation,
   onSendingChange,
   onConversationSaved,
   onFirstMessage,
   onMapArtifacts,
   onOpenPlace,
 }: Props) {
+  const inMap = Boolean(mapSlot);
   // 로그아웃 등으로 이 대화가 사라진 뒤 도착한 응답은 지도에 반영하지 않는다.
   const mounted = useRef(false);
   useEffect(() => {
@@ -64,21 +70,10 @@ export default function ChatPanel({
       mounted.current = false;
     };
   }, []);
-  const [localMessages, setMessages] = useState<ChatMessage[]>([]);
-  const messages = useMemo(
-    () =>
-      mapMessages
-        ? [...mapMessages, ...localMessages].sort(
-            (a, b) => a.at.getTime() - b.at.getTime(),
-          )
-        : localMessages,
-    [mapMessages, localMessages],
-  );
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [conversationId, setConversationId] = useState(savedConversationId);
-  const [historyLoaded, setHistoryLoaded] = useState(
-    !savedConversationId || Boolean(mapMessages),
-  );
+  const [historyLoaded, setHistoryLoaded] = useState(!savedConversationId);
   const [historyError, setHistoryError] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -109,11 +104,12 @@ export default function ChatPanel({
     return () => controller.abort();
   }, [visible, savedConversationId, historyLoaded, historyError]);
 
+  // 채팅 탭과 지도 팝업 사이를 옮기면 화면이 새로 그려지므로 그때도 맨 아래로 내린다.
   useEffect(() => {
     if (visible && thread.current) {
       thread.current.scrollTop = thread.current.scrollHeight;
     }
-  }, [visible, messages, sending, error, historyError]);
+  }, [visible, mapSlot, messages, sending, error, historyError]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -130,11 +126,14 @@ export default function ChatPanel({
       { id: crypto.randomUUID(), role: "user", text, at: new Date() },
     ]);
 
+    // 지도 탭에서 보낼 때만 지도 중심을 넣는다 (FR-MAP-02).
+    const location = inMap ? getLocation?.() : undefined;
     try {
       const response = await postChat({
         message: text,
         campus,
         conversation_id: conversationId,
+        ...(location ? { location } : {}),
       });
       setConversationId(response.conversation_id);
       onConversationSaved(response.conversation_id);
@@ -159,21 +158,46 @@ export default function ChatPanel({
     }
   }
 
-  return (
-    <section className="flex h-[calc(100dvh-64px)] w-full flex-col pb-[clamp(16px,8vh,64px)] max-[600px]:h-[calc(100dvh-58px)]">
+  // 지도 팝업은 좁아서 여백과 글자를 줄인다 (팝업 디자인은 예전 DevChatPanel을 따름).
+  const Heading = inMap ? "h4" : "h1";
+  const panel = (
+    <section
+      className={cn(
+        "flex w-full flex-col",
+        inMap
+          ? "h-full"
+          : "h-[calc(100dvh-64px)] pb-[clamp(16px,8vh,64px)] max-[600px]:h-[calc(100dvh-58px)]",
+      )}
+    >
       <div
         ref={thread}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-color:#bebeba_transparent] [scrollbar-gutter:stable_both-edges] [scrollbar-width:thin]"
       >
-        <div className="mx-auto flex min-h-full w-full max-w-[960px] flex-col px-[clamp(12px,5vw,40px)]">
+        <div
+          className={cn(
+            "mx-auto flex min-h-full w-full flex-col",
+            inMap ? "px-1" : "max-w-[960px] px-[clamp(12px,5vw,40px)]",
+          )}
+        >
           {historyLoaded && messages.length === 0 && (
             <div className="grid flex-1 place-items-center px-3 text-center">
-              <div className="translate-y-[clamp(0px,calc(12dvh-46px),68px)]">
-                <h1 className="m-0 text-[clamp(1.25rem,3vw,2rem)] font-semibold tracking-tight text-[#28463a]">
+              <div
+                className={
+                  inMap ? undefined : "translate-y-[clamp(0px,calc(12dvh-46px),68px)]"
+                }
+              >
+                <Heading
+                  className={cn(
+                    "m-0 font-semibold tracking-tight text-[#28463a]",
+                    inMap ? "text-lg" : "text-[clamp(1.25rem,3vw,2rem)]",
+                  )}
+                >
                   안녕하세요, SKKU MATE예요!
-                </h1>
+                </Heading>
                 <p className="mb-5 mt-2 text-sm leading-6 text-[#706e6b]">
-                  오늘 학교생활에서 어떤 도움이 필요하세요?
+                  {inMap
+                    ? "지도에서 찾고 싶은 장소를 알려주세요."
+                    : "오늘 학교생활에서 어떤 도움이 필요하세요?"}
                 </p>
                 <div
                   className="flex flex-wrap justify-center gap-2"
@@ -199,7 +223,12 @@ export default function ChatPanel({
           <ol
             aria-label="채팅 메시지"
             aria-live="polite"
-            className="m-0 shrink-0 list-none space-y-7 px-3 empty:p-0 sm:px-5 [&:not(:empty)]:py-6"
+            className={cn(
+              "m-0 shrink-0 list-none empty:p-0",
+              inMap
+                ? "space-y-4 px-3 [&:not(:empty)]:py-3"
+                : "space-y-7 px-3 sm:px-5 [&:not(:empty)]:py-6",
+            )}
           >
             {messages.map(({ id, role, text, at, places }) => (
               <li
@@ -209,12 +238,24 @@ export default function ChatPanel({
                 }
               >
                 {role === "user" ? (
-                  <p className="m-0 max-w-[85%] rounded-[22px] bg-chat-accent px-3.5 py-2 text-sm leading-5 wrap-break-word whitespace-pre-wrap text-white">
+                  <p
+                    className={cn(
+                      "m-0 rounded-[22px] bg-chat-accent px-3.5 py-2 text-sm wrap-break-word whitespace-pre-wrap text-white",
+                      inMap ? "max-w-[90%] leading-6" : "max-w-[85%] leading-5",
+                    )}
+                  >
                     {text}
                   </p>
                 ) : (
-                  <div className="max-w-full sm:max-w-[80%]">
-                    <p className="m-0 text-[15px] leading-8 wrap-break-word whitespace-pre-wrap">
+                  <div
+                    className={cn("max-w-full", !inMap && "sm:max-w-[80%]")}
+                  >
+                    <p
+                      className={cn(
+                        "m-0 wrap-break-word whitespace-pre-wrap",
+                        inMap ? "text-sm leading-6" : "text-[15px] leading-8",
+                      )}
+                    >
                       {text}
                     </p>
                     {places && places.length > 0 && (
@@ -226,14 +267,7 @@ export default function ChatPanel({
                           <li key={place.place_id}>
                             <button
                               type="button"
-                              onClick={() =>
-                                onOpenPlace(
-                                  place,
-                                  places,
-                                  conversationId,
-                                  messages,
-                                )
-                              }
+                              onClick={() => onOpenPlace(place, places)}
                               className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-[#dae6df] bg-white px-3 py-2 text-left text-sm text-[#34614f] hover:bg-[#f3f8f5]"
                             >
                               <MapPin
@@ -253,7 +287,10 @@ export default function ChatPanel({
                     )}
                     <time
                       dateTime={at.toISOString()}
-                      className="mt-4 block text-[11px] text-[#706e6b]"
+                      className={cn(
+                        "block text-[11px] text-[#706e6b]",
+                        inMap ? "mt-1" : "mt-4",
+                      )}
                     >
                       {timeLabel.format(at)}
                     </time>
@@ -294,10 +331,18 @@ export default function ChatPanel({
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-[960px] shrink-0 px-[clamp(12px,5vw,40px)]">
+      <div
+        className={cn(
+          "mx-auto w-full shrink-0",
+          inMap ? "px-3 pb-3" : "max-w-[960px] px-[clamp(12px,5vw,40px)]",
+        )}
+      >
         <form
           onSubmit={submit}
-          className="grid shrink-0 gap-1 rounded-[18px] border border-[#d7d5d2] p-4 focus-within:border-chat-accent sm:px-5 sm:py-4"
+          className={cn(
+            "grid shrink-0 gap-1 rounded-[18px] border border-[#d7d5d2] focus-within:border-chat-accent",
+            inMap ? "bg-white p-3" : "p-4 sm:px-5 sm:py-4",
+          )}
         >
           <textarea
             ref={composer}
@@ -316,32 +361,50 @@ export default function ChatPanel({
               }
             }}
             aria-label="채팅 메시지"
-            placeholder="학교 생활에 대해 궁금한 것을 알려주세요."
-            className="w-full resize-none appearance-none border-0 bg-transparent p-0 text-[15px] leading-7 [font-family:'Pretendard_Chat',sans-serif] outline-none placeholder:text-[#757371] sm:text-[17px]"
+            placeholder={
+              inMap
+                ? "근처에서 찾고 싶은 장소를 알려주세요."
+                : "학교 생활에 대해 궁금한 것을 알려주세요."
+            }
+            className={cn(
+              "w-full resize-none appearance-none border-0 bg-transparent p-0 [font-family:'Pretendard_Chat',sans-serif] outline-none placeholder:text-[#757371]",
+              inMap ? "text-sm leading-6" : "text-[15px] leading-7 sm:text-[17px]",
+            )}
           />
-          <div className="flex items-center justify-between gap-2">
-            <div
-              role="group"
-              aria-label="캠퍼스"
-              className="inline-flex gap-0.5 rounded-full border border-[#e5e3e0] bg-white p-0.5"
-            >
-              {CAMPUSES.map(({ id }) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={campus === id}
-                  onClick={() => onCampusChange(id)}
-                  className="min-h-8 cursor-pointer rounded-full border-0 bg-transparent px-2.5 text-xs font-medium whitespace-nowrap text-[#403e3c] hover:bg-[#f2f1ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chat-accent aria-pressed:bg-[#343331] aria-pressed:text-white"
-                >
-                  {id}
-                </button>
-              ))}
-            </div>
+          <div
+            className={cn(
+              "flex items-center gap-2",
+              inMap ? "justify-end" : "justify-between",
+            )}
+          >
+            {/* 지도 탭에는 위쪽 막대에 같은 캠퍼스 토글이 있어 팝업에서는 숨긴다. */}
+            {!inMap && (
+              <div
+                role="group"
+                aria-label="캠퍼스"
+                className="inline-flex gap-0.5 rounded-full border border-[#e5e3e0] bg-white p-0.5"
+              >
+                {CAMPUSES.map(({ id }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={campus === id}
+                    onClick={() => onCampusChange(id)}
+                    className="min-h-8 cursor-pointer rounded-full border-0 bg-transparent px-2.5 text-xs font-medium whitespace-nowrap text-[#403e3c] hover:bg-[#f2f1ef] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-chat-accent aria-pressed:bg-[#343331] aria-pressed:text-white"
+                  >
+                    {id}
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               type="submit"
               disabled={!canSend}
               aria-label="메시지 보내기"
-              className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-chat-accent text-white hover:bg-chat-accent-hover disabled:cursor-default disabled:opacity-55"
+              className={cn(
+                "grid shrink-0 cursor-pointer place-items-center rounded-full bg-chat-accent text-white hover:bg-chat-accent-hover disabled:cursor-default disabled:opacity-55",
+                inMap ? "size-8" : "size-9",
+              )}
             >
               <Send className="size-4" aria-hidden="true" />
             </button>
@@ -350,4 +413,6 @@ export default function ChatPanel({
       </div>
     </section>
   );
+
+  return mapSlot ? createPortal(panel, mapSlot) : panel;
 }
