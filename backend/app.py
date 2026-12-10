@@ -10,6 +10,7 @@ load_dotenv()   # .env 파일의 값을 환경변수(os.environ)로 전환
 
 from flask import Flask  # noqa: E402
 from api import register_api  # noqa: E402
+from api.frontend import register_frontend  # noqa: E402
 # 아래 import 경로는 backend/ 폴더에서 서버를 실행하는 기준 (api, services 와 같은 방식).
 from db import get_engine, init_db  # noqa: E402
 
@@ -43,6 +44,9 @@ def create_app() -> Flask:
     # --- 라우트 등록 --------------------------------------------------------
     # 세션 설정, 오류 핸들러, 모든 Blueprint(auth, me, catalog, chat, 이후 map 등)를 등록한다.
     register_api(app)
+
+    # frontend/dist(npm run build 결과)가 있으면 화면도 같은 서버로 서빙한다. 없으면 API만 동작
+    register_frontend(app)
 
     return app
 

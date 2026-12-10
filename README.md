@@ -1,4 +1,4 @@
-# (프로젝트 명)
+# SKKU-Mate
 학생들을 위한 생활정보 챗 에이전트 웹 서비스.
 
 ## 주 기능
@@ -16,7 +16,7 @@
 | DB | SQLite, ChromaDB |
 | 지도 | 카카오 지도 JavaScript SDK (프론트), 카카오 로컬 REST API (백엔드) |
 
-## 폴더 구조안
+## 폴더 구조
 ```
 .
 ├── frontend/              # React + Vite 웹 클라이언트
@@ -91,7 +91,40 @@ npm install
 npm run dev                      # 기본 주소 http://localhost:5173
 ```
 
+### 배포 (단일 서버 환경)
+
+화면(`frontend/dist`)과 API를 단일 Flask 서버로 제공하는 형태. 동일 주소로 운용되므로 세션 쿠키 로그인은 그대로 동작. 개발 방식(Vite 개발 서버 + 프록시)은 그대로 사용 가능.
+
+**1. 프론트엔드 빌드** (`frontend/` 에서)
+```bash
+npm ci
+npm run build                    # frontend/dist 생성 (index.html + assets/)
+```
+`frontend/.env`의 `VITE_KAKAO_JS_KEY`는 빌드할 때 코드에 들어가므로, 키를 바꾸면 다시 빌드한다.
+
+**2. 운영 값 설정** (`backend/.env`)
+| 변수 | 운영 값 |
+|---|---|
+| `COOKIE_SECURE` | HTTPS로 서비스하면 `1`, 로컬 http 확인은 `0` |
+| `DEV_FAKE_USER_ID` | 비운다 |
+| `SMTP_*` | 실제 발송 계정 (디버그 모드가 아니면 메일 우회가 없다) |
+| `OPENAI_API_KEY`, `KAKAO_REST_API_KEY` | 필수 |
+| `FRONTEND_DIST` | (선택) dist 위치. 기본은 저장소의 `frontend/dist` |
+
+**3. 서버 실행** (`backend/` 에서, 가상환경을 켠 상태)
+```bash
+waitress-serve --listen=0.0.0.0:5000 app:app
+```
+`flask run --debug`는 개발용이다. `dist`가 없으면 API만 동작한다. 같은 컴퓨터에서 확인하려면 `http://localhost:5000`을 연다.
+
+**호스팅 서버에 올릴 때 필요한 것**
+- 서버에서 위 1~3을 실행한다. `data/`(SQLite, 벡터 색인)가 재시작과 재배포 후에도 남는 저장 공간이어야 한다. 파일이 사라지는 무료 호스팅은 맞지 않는다.
+- HTTPS와 도메인: `COOKIE_SECURE=1`이 쓰려면 HTTPS가 필요하다. 인증서와 프록시(Caddy, nginx 등)는 호스팅 환경에서 설정한다.
+- 카카오 개발자 콘솔의 허용 도메인에 서비스 주소를 등록한다. 구글 캘린더 연동을 쓰면 `GOOGLE_CALENDAR_REDIRECT_URI`, `GOOGLE_CALENDAR_FRONTEND_URL`과 구글 콘솔의 리디렉션 주소도 서비스 주소로 맞춘다.
+- 주소가 공개되면 OpenAI 호출 비용이 누구에게나 열린다. 접근 제한과 비용 한도를 정한다.
+
+현재 상태: 위 구성으로 서버에서 실행할 수 있도록 준비했고 시연은 로컬에서 한다. 실제 외부 호스팅 배포(도메인, HTTPS, 데이터 보존)는 후속 과제이다.
+
 ### 참고
 - 백엔드는 항상 `backend/` 에서 실행한다. 시드 명령만 저장소 루트에서 실행한다.
 - `.env`, `data/`(DB 파일)는 git에 올리지 않는다.
-- 에이전트(`agent/`)는 아직 임시 스텁이라 채팅 응답은 고정 문구가 나온다.
