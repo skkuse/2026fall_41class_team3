@@ -113,9 +113,9 @@ npm run build                    # frontend/dist 생성 (index.html + assets/)
 
 **3. 서버 실행** (`backend/` 에서, 가상환경을 켠 상태)
 ```bash
-waitress-serve --listen=0.0.0.0:5000 app:app
+waitress-serve --listen=0.0.0.0:5173 app:app
 ```
-`flask run --debug`는 개발용이다. `dist`가 없으면 API만 동작한다. 같은 컴퓨터에서 확인하려면 `http://localhost:5000`을 연다.
+`flask run --debug`는 개발용이다. `dist`가 없으면 API만 동작한다. 확인은 `http://localhost:5173`.
 
 **호스팅 서버에 올릴 때 필요한 것**
 - 서버에서 위 1~3을 실행한다. `data/`(SQLite, 벡터 색인)가 재시작과 재배포 후에도 남는 저장 공간이어야 한다. 파일이 사라지는 무료 호스팅은 맞지 않는다.
@@ -123,8 +123,7 @@ waitress-serve --listen=0.0.0.0:5000 app:app
 - 카카오 개발자 콘솔의 허용 도메인에 서비스 주소를 등록한다. 구글 캘린더 연동을 쓰면 `GOOGLE_CALENDAR_REDIRECT_URI`, `GOOGLE_CALENDAR_FRONTEND_URL`과 구글 콘솔의 리디렉션 주소도 서비스 주소로 맞춘다.
 - 주소가 공개되면 OpenAI 호출 비용이 누구에게나 열린다. 접근 제한과 비용 한도를 정한다.
 
-현재 상태: 위 구성으로 서버에서 실행할 수 있도록 준비했고 시연은 로컬에서 한다. 실제 외부 호스팅 배포(도메인, HTTPS, 데이터 보존)는 후속 과제이다.
+현재 상태: 위 구성으로 서버에서 실행할 수 있도록 준비했고 시연은 로컬. 실제 외부 호스팅 배포(도메인, HTTPS, 데이터 보존)는 후속 과제이다.
 
 ### 참고
 - 백엔드는 항상 `backend/` 에서 실행한다. 시드 명령만 저장소 루트에서 실행한다.
-- `.env`, `data/`(DB 파일)는 git에 올리지 않는다.
