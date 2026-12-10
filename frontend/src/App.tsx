@@ -39,7 +39,7 @@ import { useCampus } from "./map/campus";
 import { getCalendarReturn, returnKey } from "./calendar/googleReturn";
 
 const CalendarPage = lazy(() => import("./calendar/CalendarPage"));
-const MapDevHarness = lazy(() => import("./map/dev/MapDevHarness"));
+const MapChatView = lazy(() => import("./map/MapChatView"));
 
 const pageLoading = "h-[calc(100dvh-64px)] max-[600px]:h-[calc(100dvh-58px)]";
 
@@ -755,7 +755,7 @@ function App() {
                   />
                 }
               >
-                <MapDevHarness
+                <MapChatView
                   visible={activeTab === "map"}
                   campus={campus}
                   onCampusChange={setCampus}
