@@ -1,5 +1,5 @@
 {
- "_comment": "프로토타입. '공지사항 주소.xlsx'(이서영 11/17)에서 생성. 캠퍼스는 추정값, parser_type 미정. 크롤링해 본 뒤 공지·알림 파트와 확정한다.",
+ "_comment": "프로토타입. '공지사항 주소.xlsx'(이서영 11/17)에서 생성. 캠퍼스는 추정값. parser_type·list_url·is_active 는 12/05 공지·알림 파트가 실제 게시판으로 확인한 값 (services/notice_crawler/parsers.py 의 등록 이름, check_board 로 88개 확인).",
  "faculties": [
   {
    "faculty_id": 1,
@@ -627,7 +627,7 @@
    "dept_id": null,
    "list_url": "https://www.skku.edu/skku/campus/skk_comm/notice01.do",
    "allowed_host": "www.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -639,7 +639,7 @@
    "dept_id": null,
    "list_url": "https://sw.skku.edu/sw/notice_total.do",
    "allowed_host": "sw.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_integration",
    "is_active": 1,
    "note": null
   },
@@ -651,7 +651,7 @@
    "dept_id": null,
    "list_url": "https://hakbu.skku.edu/hakbu/notice.do",
    "allowed_host": "hakbu.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_integration",
    "is_active": 1,
    "note": null
   },
@@ -663,7 +663,7 @@
    "dept_id": null,
    "list_url": "https://scos.skku.edu/scos/community/under_notice.do",
    "allowed_host": "scos.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_integration",
    "is_active": 1,
    "note": null
   },
@@ -675,7 +675,7 @@
    "dept_id": null,
    "list_url": "https://liberalarts.skku.edu/liberal/community/under_notice.do",
    "allowed_host": "liberalarts.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_integration",
    "is_active": 1,
    "note": null
   },
@@ -687,7 +687,7 @@
    "dept_id": 7,
    "list_url": "https://skb.skku.edu/korean/community/under_notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -699,7 +699,7 @@
    "dept_id": 8,
    "list_url": "https://skb.skku.edu/english/notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -711,7 +711,7 @@
    "dept_id": 9,
    "list_url": "https://skb.skku.edu/french/community/notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -723,7 +723,7 @@
    "dept_id": 10,
    "list_url": "https://skb.skku.edu/chinese/undergraduate_notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -735,7 +735,7 @@
    "dept_id": 11,
    "list_url": "https://skb.skku.edu/german/04_Community/notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -747,7 +747,7 @@
    "dept_id": 12,
    "list_url": "https://russian.skku.edu/russian/deptnews.do",
    "allowed_host": "russian.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -759,7 +759,7 @@
    "dept_id": 13,
    "list_url": "https://skb.skku.edu/klcc/community/under_notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -771,7 +771,7 @@
    "dept_id": 14,
    "list_url": "https://history.skku.edu/history/community/under_notice.do",
    "allowed_host": "history.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -783,7 +783,7 @@
    "dept_id": 15,
    "list_url": "https://skb.skku.edu/philosophy/community/under_notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -795,7 +795,7 @@
    "dept_id": 16,
    "list_url": "https://lis.skku.edu/lis/community/under_notice.do",
    "allowed_host": "lis.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -807,7 +807,7 @@
    "dept_id": null,
    "list_url": "https://sscience.skku.edu/sscience/community/under_notice.do",
    "allowed_host": "sscience.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_integration",
    "is_active": 1,
    "note": null
   },
@@ -819,7 +819,7 @@
    "dept_id": 17,
    "list_url": "https://gsg.skku.edu/gsg/board/notice.do",
    "allowed_host": "gsg.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -831,7 +831,7 @@
    "dept_id": 18,
    "list_url": "https://skb.skku.edu/psd/notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -843,7 +843,7 @@
    "dept_id": 19,
    "list_url": "https://mediacomm.skku.edu/mediacomm/community/notice.do",
    "allowed_host": "mediacomm.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -855,7 +855,7 @@
    "dept_id": 20,
    "list_url": "https://soc.skku.edu/soc/notice.do",
    "allowed_host": "soc.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -867,7 +867,7 @@
    "dept_id": 21,
    "list_url": "https://skb.skku.edu/welfare/community/notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -879,7 +879,7 @@
    "dept_id": 22,
    "list_url": "https://psych.skku.edu/psy/notice_undergraduate.do",
    "allowed_host": "psych.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -891,7 +891,7 @@
    "dept_id": 23,
    "list_url": "https://cf.skku.edu/skkucf/community/notice.do",
    "allowed_host": "cf.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -903,7 +903,7 @@
    "dept_id": 24,
    "list_url": "https://skb.skku.edu/child/notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -915,7 +915,7 @@
    "dept_id": 25,
    "list_url": "https://gld.skku.edu/gld/community/notice.do",
    "allowed_host": "gld.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -927,7 +927,7 @@
    "dept_id": 26,
    "list_url": "https://hsc.skku.edu/hsc/notice.do",
    "allowed_host": "hsc.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -939,7 +939,7 @@
    "dept_id": null,
    "list_url": "https://ecostat.skku.edu/ecostat/notice_total.do",
    "allowed_host": "ecostat.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -951,7 +951,7 @@
    "dept_id": 27,
    "list_url": "https://ecostat.skku.edu/ecostat/notice_under.do",
    "allowed_host": "ecostat.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_integration",
    "is_active": 1,
    "note": null
   },
@@ -963,7 +963,7 @@
    "dept_id": 28,
    "list_url": "https://stat.skku.edu/stat/community/under_notice.do",
    "allowed_host": "stat.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -975,7 +975,7 @@
    "dept_id": 28,
    "list_url": "https://stat.skku.edu/stat/jobopening.do",
    "allowed_host": "stat.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -987,7 +987,7 @@
    "dept_id": 29,
    "list_url": "https://globalecon.skku.edu/gecon/notice.do",
    "allowed_host": "globalecon.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -999,7 +999,7 @@
    "dept_id": null,
    "list_url": "https://biz.skku.edu/bizskk/notice.do",
    "allowed_host": "biz.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1011,7 +1011,7 @@
    "dept_id": 30,
    "list_url": "https://skb.skku.edu/bus/notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1023,7 +1023,7 @@
    "dept_id": 31,
    "list_url": "https://globalbiz.skku.edu/gba/notice.do",
    "allowed_host": "globalbiz.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1035,7 +1035,7 @@
    "dept_id": null,
    "list_url": "https://coe.skku.edu/coe/community/under_notice.do",
    "allowed_host": "coe.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_integration",
    "is_active": 1,
    "note": null
   },
@@ -1047,7 +1047,7 @@
    "dept_id": 32,
    "list_url": "https://skb.skku.edu/skku-edu/community/under_notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1059,7 +1059,7 @@
    "dept_id": 33,
    "list_url": "https://skb.skku.edu/klccedu/community/notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1071,7 +1071,7 @@
    "dept_id": 34,
    "list_url": "https://skb.skku.edu/mathedu/notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1083,7 +1083,7 @@
    "dept_id": 35,
    "list_url": "https://comedu.skku.edu/comedu/notice.do",
    "allowed_host": "comedu.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1095,7 +1095,7 @@
    "dept_id": null,
    "list_url": "https://art.skku.edu/art/notice.do",
    "allowed_host": "art.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_integration",
    "is_active": 1,
    "note": null
   },
@@ -1107,7 +1107,7 @@
    "dept_id": 37,
    "list_url": "https://design.skku.edu/design/notice_dept.do",
    "allowed_host": "design.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1119,7 +1119,7 @@
    "dept_id": 38,
    "list_url": "https://dance.skku.edu/dance/notice.do",
    "allowed_host": "dance.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1131,7 +1131,7 @@
    "dept_id": 39,
    "list_url": "https://ott.skku.edu/ftm-skku-edu/notice",
    "allowed_host": "ott.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "webflow",
    "is_active": 1,
    "note": null
   },
@@ -1143,7 +1143,7 @@
    "dept_id": 40,
    "list_url": "https://acting.skku.edu/acting/notice.do",
    "allowed_host": "acting.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1155,7 +1155,7 @@
    "dept_id": 41,
    "list_url": "https://fashion.skku.edu/fashion/notice.do",
    "allowed_host": "fashion.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1165,9 +1165,9 @@
    "scope": "COLLEGE",
    "faculty_id": 9,
    "dept_id": null,
-   "list_url": "https://cscience.skku.edu/cscience/community/under_notice.do",
+   "list_url": "https://cscience.skku.edu/cscience/notice.do",
    "allowed_host": "cscience.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_integration",
    "is_active": 1,
    "note": null
   },
@@ -1179,7 +1179,7 @@
    "dept_id": 42,
    "list_url": "http://bio.skku.edu/bbs/board.php?bo_table=N3",
    "allowed_host": "bio.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "gnuboard",
    "is_active": 1,
    "note": null
   },
@@ -1191,7 +1191,7 @@
    "dept_id": 42,
    "list_url": "http://bio.skku.edu/bbs/board.php?bo_table=N4",
    "allowed_host": "bio.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "gnuboard",
    "is_active": 1,
    "note": null
   },
@@ -1203,7 +1203,7 @@
    "dept_id": 43,
    "list_url": "https://math.skku.edu/math/community/under_notice.do",
    "allowed_host": "math.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1215,7 +1215,7 @@
    "dept_id": 44,
    "list_url": "https://physics.skku.edu/physics/notice/notice.do",
    "allowed_host": "physics.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1227,7 +1227,7 @@
    "dept_id": 45,
    "list_url": "https://chem.skku.edu/chem/News/notice.do",
    "allowed_host": "chem.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1239,7 +1239,7 @@
    "dept_id": null,
    "list_url": "https://ice.skku.edu/ice/notice.do",
    "allowed_host": "ice.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1251,7 +1251,7 @@
    "dept_id": 46,
    "list_url": "https://eee.skku.edu/eee/notice.do",
    "allowed_host": "eee.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1263,7 +1263,7 @@
    "dept_id": 47,
    "list_url": "https://semi.skku.edu/semi/community/notice.do",
    "allowed_host": "semi.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 0,
    "note": "로그인 필요"
   },
@@ -1275,7 +1275,7 @@
    "dept_id": 48,
    "list_url": "https://skb.skku.edu/mcce/notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1287,7 +1287,7 @@
    "dept_id": 49,
    "list_url": "https://sce.skku.edu/sce/notice.do",
    "allowed_host": "sce.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 0,
    "note": "로그인 필요"
   },
@@ -1297,9 +1297,9 @@
    "scope": "COLLEGE",
    "faculty_id": 11,
    "dept_id": null,
-   "list_url": "https://sw.skku.edu/sw/notice.do#a",
+   "list_url": "https://sw.skku.edu/sw/notice.do",
    "allowed_host": "sw.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1311,7 +1311,7 @@
    "dept_id": 50,
    "list_url": "https://cse.skku.edu/cse/notice.do",
    "allowed_host": "cse.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1323,7 +1323,7 @@
    "dept_id": 51,
    "list_url": "https://sco.skku.edu/sco/community/notice.do",
    "allowed_host": "sco.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1335,7 +1335,7 @@
    "dept_id": 73,
    "list_url": "https://sco.skku.edu/sco/community/major_data.do",
    "allowed_host": "sco.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1347,7 +1347,7 @@
    "dept_id": 74,
    "list_url": "https://sco.skku.edu/sco/community/major_info.do",
    "allowed_host": "sco.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1359,7 +1359,7 @@
    "dept_id": 75,
    "list_url": "https://sco.skku.edu/sco/community/major_culture.do",
    "allowed_host": "sco.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1371,7 +1371,7 @@
    "dept_id": 76,
    "list_url": "https://sco.skku.edu/sco/community/major_magnetic.do",
    "allowed_host": "sco.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1383,7 +1383,7 @@
    "dept_id": 52,
    "list_url": "https://intelligentsw.skku.edu/intelligentsw/notice.do",
    "allowed_host": "intelligentsw.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1395,7 +1395,7 @@
    "dept_id": 53,
    "list_url": "https://ai.skku.edu/ai/notice.do",
    "allowed_host": "ai.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1407,7 +1407,7 @@
    "dept_id": null,
    "list_url": "https://enc.skku.edu/enc/notice.do",
    "allowed_host": "enc.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_integration",
    "is_active": 1,
    "note": null
   },
@@ -1419,9 +1419,9 @@
    "dept_id": 54,
    "list_url": "https://cheme.skku.edu/notice-undergraduate/",
    "allowed_host": "cheme.skku.edu",
-   "parser_type": "TBD",
-   "is_active": 1,
-   "note": null
+   "parser_type": "wordpress",
+   "is_active": 0,
+   "note": "봇 확인 페이지가 막음 (403)"
   },
   {
    "board_id": 68,
@@ -1431,7 +1431,7 @@
    "dept_id": 55,
    "list_url": "https://amse.skku.edu/AMSE/notice.do",
    "allowed_host": "amse.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1443,7 +1443,7 @@
    "dept_id": 56,
    "list_url": "https://mech.skku.edu/me/notice.do",
    "allowed_host": "mech.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1455,7 +1455,7 @@
    "dept_id": 57,
    "list_url": "https://cal.skku.edu/index.php?hCode=BOARD&bo_idx=17",
    "allowed_host": "cal.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "cal_board",
    "is_active": 1,
    "note": null
   },
@@ -1467,7 +1467,7 @@
    "dept_id": 58,
    "list_url": "https://sme.skku.edu/iesys/notice.do",
    "allowed_host": "sme.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1479,7 +1479,7 @@
    "dept_id": 58,
    "list_url": "https://sme.skku.edu/iesys/job.do",
    "allowed_host": "sme.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1491,7 +1491,7 @@
    "dept_id": 59,
    "list_url": "https://arch.skku.edu/arch/NEWS/notice.do",
    "allowed_host": "arch.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1503,7 +1503,7 @@
    "dept_id": 59,
    "list_url": "https://arch.skku.edu/arch/NEWS/gallery.do",
    "allowed_host": "arch.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 0,
    "note": null
   },
@@ -1515,7 +1515,7 @@
    "dept_id": 60,
    "list_url": "https://nano.skku.edu/bbs/board.php?tbl=bbs42",
    "allowed_host": "nano.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "nano_board",
    "is_active": 1,
    "note": null
   },
@@ -1527,7 +1527,7 @@
    "dept_id": 61,
    "list_url": "https://qie.skku.edu/qie/notice.do",
    "allowed_host": "qie.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1539,7 +1539,7 @@
    "dept_id": 61,
    "list_url": "https://qie.skku.edu/qie/notice_job.do",
    "allowed_host": "qie.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1549,9 +1549,9 @@
    "scope": "COLLEGE",
    "faculty_id": 13,
    "dept_id": null,
-   "list_url": "https://pharm.skku.edu/bbs/board.php?bo_table=notice&sca=학부#subcon",
+   "list_url": "https://pharm.skku.edu/bbs/board.php?bo_table=notice&sca=학부",
    "allowed_host": "pharm.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "gnuboard",
    "is_active": 1,
    "note": null
   },
@@ -1563,7 +1563,7 @@
    "dept_id": 63,
    "list_url": "https://biopharm.skku.edu/bbs/board.php?bo_table=notice",
    "allowed_host": "biopharm.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "gnuboard",
    "is_active": 1,
    "note": null
   },
@@ -1575,7 +1575,7 @@
    "dept_id": null,
    "list_url": "https://biotech.skku.edu/biotech/notice_under.do",
    "allowed_host": "biotech.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_integration",
    "is_active": 1,
    "note": null
   },
@@ -1587,7 +1587,7 @@
    "dept_id": 64,
    "list_url": "https://skb.skku.edu/foodlife/community/notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1599,7 +1599,7 @@
    "dept_id": 65,
    "list_url": "https://skb.skku.edu/biomecha/community/notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1611,7 +1611,7 @@
    "dept_id": 66,
    "list_url": "https://skb.skku.edu/gene/community/under_notice.do",
    "allowed_host": "skb.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1623,7 +1623,7 @@
    "dept_id": null,
    "list_url": "https://sport.skku.edu/sports/community/under_notice.do",
    "allowed_host": "sport.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_integration",
    "is_active": 1,
    "note": null
   },
@@ -1635,7 +1635,7 @@
    "dept_id": null,
    "list_url": "https://sport.skku.edu/sports/community/facility_notice.do",
    "allowed_host": "sport.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1647,7 +1647,7 @@
    "dept_id": null,
    "list_url": "https://www.skkumed.ac.kr/community_notice.asp",
    "allowed_host": "www.skkumed.ac.kr",
-   "parser_type": "TBD",
+   "parser_type": "skkumed_asp",
    "is_active": 1,
    "note": null
   },
@@ -1659,7 +1659,7 @@
    "dept_id": null,
    "list_url": "https://ics.skku.edu/ics/notice.do",
    "allowed_host": "ics.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_integration",
    "is_active": 1,
    "note": null
   },
@@ -1671,19 +1671,19 @@
    "dept_id": 69,
    "list_url": "https://gbme.skku.edu/gbme/community/under_notice.do",
    "allowed_host": "gbme.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
   {
    "board_id": 89,
-   "name": "AI융합운영전공 공지",
+   "name": "응용AI융합학부 공지",
    "scope": "DEPT",
    "faculty_id": null,
-   "dept_id": 77,
+   "dept_id": 70,
    "list_url": "https://aicon.skku.edu/aicon/notice.do",
    "allowed_host": "aicon.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1695,7 +1695,7 @@
    "dept_id": 71,
    "list_url": "https://energy.skku.edu/energy/notice.do",
    "allowed_host": "energy.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   },
@@ -1707,7 +1707,7 @@
    "dept_id": 72,
    "list_url": "https://ssbat.skku.edu/ssbat/notice.do",
    "allowed_host": "ssbat.skku.edu",
-   "parser_type": "TBD",
+   "parser_type": "skku_cms",
    "is_active": 1,
    "note": null
   }
