@@ -4,6 +4,7 @@ import { Button } from "../components/ui/button";
 import { AppModal } from "../components/AppModal";
 import { NativeSelect } from "../components/ui/native-select";
 import { ApiError } from "../lib/http";
+import { NoticeSettings, useNoticeSettings } from "../notice/NoticeSettings";
 import {
   departments,
   getProfile,
@@ -349,6 +350,12 @@ export function ProfileDialog({
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const activeRequest = useRef<AbortController | null>(null);
+  // 공지 알림 설정 (계정 설정에서만): 채팅 키워드 삭제, 알림 받을 게시판
+  const notice = useNoticeSettings(mode === "settings", onUnauthorized);
+  const keywordLimitReached =
+    notice.loaded &&
+    keywords.length + notice.customKeywords.length >= notice.maxCount;
+  const noBoards = notice.loaded && notice.selected.length === 0;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -389,7 +396,7 @@ export function ProfileDialog({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!options || !department || activeRequest.current) return;
+    if (!options || !department || noBoards || activeRequest.current) return;
     const controller = new AbortController();
     activeRequest.current = controller;
     setPending(true);
@@ -400,6 +407,20 @@ export function ProfileDialog({
         keywords,
         controller.signal,
       );
+      if (mode === "settings") {
+        try {
+          await notice.save(controller.signal);
+        } catch (boardError) {
+          if (controller.signal.aborted) return;
+          if (boardError instanceof ApiError && boardError.status === 401)
+            onUnauthorized();
+          else
+            setError(
+              "학과와 관심 키워드는 저장했지만 알림 게시판을 저장하지 못했습니다. 다시 저장해 주세요.",
+            );
+          return;
+        }
+      }
       if (!controller.signal.aborted) onSaved(response.user);
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -479,7 +500,7 @@ export function ProfileDialog({
                       size="sm"
                       className="transition-none enabled:hover:bg-[#ececec] enabled:hover:text-[#111] aria-pressed:border-[#111] aria-pressed:bg-[#111] aria-pressed:text-white aria-pressed:enabled:hover:border-[#3b3b3b] aria-pressed:enabled:hover:bg-[#3b3b3b] aria-pressed:enabled:hover:text-white"
                       aria-pressed={selected}
-                      disabled={pending}
+                      disabled={pending || (!selected && keywordLimitReached)}
                       onClick={() =>
                         setKeywords((current) =>
                           selected
@@ -495,10 +516,17 @@ export function ProfileDialog({
               </div>
             </fieldset>
           )}
+          {mode === "settings" && (
+            <NoticeSettings
+              state={notice}
+              interestCount={keywords.length}
+              disabled={pending}
+            />
+          )}
           <Button
             type="submit"
             className={submitButton}
-            disabled={!department || pending}
+            disabled={!department || pending || noBoards}
           >
             {pending ? "저장 중…" : "저장"}
           </Button>
