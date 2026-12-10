@@ -1,14 +1,33 @@
-import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import LoadingIndicator from "./components/LoadingIndicator";
 import { AppModal } from "./components/AppModal";
 import { Button } from "./components/ui/button";
-import { ChevronDown, Info, MessageSquare, Plus, UserRoundCog } from "lucide-react";
+import {
+  ChevronDown,
+  Info,
+  MessageSquare,
+  Plus,
+  Trash2,
+  UserRoundCog,
+} from "lucide-react";
 import { LoginDialog, ProfileDialog } from "./auth/AuthDialogs";
 import { departments, getSession, logout, type Session } from "./auth/api";
 import { ApiError } from "./lib/http";
 import CalendarLayout from "./calendar/CalendarLayout";
 import { calendarPreview, softwareDepartment } from "./calendar/previewData";
-import { getChatConversations } from "./chat/api";
+import {
+  deleteChatConversation,
+  getChatConversations,
+  isConversationNotFound,
+} from "./chat/api";
 import ChatPanel from "./chat/ChatPanel";
 import type { MapMarker } from "./map/types";
 import { useCampus } from "./map/campus";
@@ -23,8 +42,19 @@ const loginButton =
   "min-w-[76px] cursor-pointer rounded-[5px] border-0 bg-[#18212d] px-3.5 py-2 text-[12px] text-white transition-colors duration-150 hover:bg-[#2b394a] disabled:opacity-60 max-[600px]:min-w-[66px]";
 const tabIcon =
   "size-[18px] shrink-0 fill-none stroke-current [stroke-width:1.7] [stroke-linecap:round] [stroke-linejoin:round]";
+const confirmationModal =
+  "max-w-[min(420px,calc(100%-2rem))] gap-7 rounded-2xl p-[clamp(24px,6vw,32px)] text-[#111] [&_[data-slot=dialog-description]]:m-0";
+const cancelButton =
+  "bg-transparent text-neutral-600 hover:bg-icon-hover hover:text-neutral-800";
 
-type ChatTab = { id: string; title?: string; savedId?: string; restoreId?: string; savedBy?: number };
+type ChatTab = {
+  id: string;
+  title?: string;
+  savedId?: string;
+  restoreId?: string;
+  savedBy?: number;
+  sending?: boolean;
+};
 
 const lastChatKey = (userId: number) => `skkumate.last-chat.${userId}`;
 
@@ -96,11 +126,15 @@ function App() {
   const [campus, setCampus] = useCampus();
   const [initialChat] = useState<ChatTab>(() => ({ id: crypto.randomUUID() }));
   const [chatTabs, setChatTabs] = useState([initialChat]);
+  const [chatToDelete, setChatToDelete] = useState<ChatTab>();
+  const [deletingChat, setDeletingChat] = useState(false);
+  const [deleteChatError, setDeleteChatError] = useState("");
   const [activeChatId, setActiveChatId] = useState(initialChat.id);
   const chatInteracted = useRef(false);
   const activeChat = chatTabs.find(({ id }) => id === activeChatId);
   const newChatSelected =
-    activeTab === "chat" && chatTabs.some(({ id, title }) => id === activeChatId && !title);
+    activeTab === "chat" &&
+    chatTabs.some(({ id, title }) => id === activeChatId && !title);
   const [mapMarkers, setMapMarkers] = useState<MapMarker[]>([]);
   const [placeToOpen, setPlaceToOpen] = useState<{ id: string }>();
   const [mapVisited, setMapVisited] = useState(false);
@@ -137,13 +171,15 @@ function App() {
           const known = new Set(current.map(({ savedId }) => savedId));
           return [
             ...current,
-            ...items.filter(({ id }) => !known.has(id)).map(({ id, title }) => ({
-              id,
-              title: title || "이전 대화",
-              savedId: id,
-              savedBy: userId,
-              restoreId: id,
-            })),
+            ...items
+              .filter(({ id }) => !known.has(id))
+              .map(({ id, title }) => ({
+                id,
+                title: title || "이전 대화",
+                savedId: id,
+                savedBy: userId,
+                restoreId: id,
+              })),
           ];
         });
       })
@@ -154,7 +190,11 @@ function App() {
   }, [userId, historyAttempt]);
 
   useEffect(() => {
-    if (userId !== undefined && activeChat?.savedBy === userId && activeChat.savedId) {
+    if (
+      userId !== undefined &&
+      activeChat?.savedBy === userId &&
+      activeChat.savedId
+    ) {
       writeLastChat(userId, activeChat.savedId);
     }
   }, [userId, activeChat]);
@@ -190,6 +230,7 @@ function App() {
   }, [departmentId]);
 
   const clearChats = useCallback(() => {
+    setChatToDelete(undefined);
     chatInteracted.current = false;
     const freshChat = { id: crypto.randomUUID() };
     setChatTabs([freshChat]);
@@ -245,6 +286,39 @@ function App() {
     const chat = { id: crypto.randomUUID() };
     setChatTabs((current) => [chat, ...current]);
     openChat(chat.id);
+  }
+
+  async function confirmChatDeletion() {
+    if (!chatToDelete || deletingChat) return;
+    const { id, savedId, savedBy } = chatToDelete;
+    setDeletingChat(true);
+    setDeleteChatError("");
+    try {
+      if (savedId && savedBy !== undefined) {
+        await deleteChatConversation(savedId).catch((error: unknown) => {
+          if (!isConversationNotFound(error)) throw error;
+        });
+        if (readLastChat(savedBy) === savedId) writeLastChat(savedBy);
+      }
+      if (activeChatId === id) {
+        const next = chatTabs.find((chat) => chat.id !== id && !chat.title);
+        const blank = next ?? { id: crypto.randomUUID() };
+        setActiveChatId(blank.id);
+        setChatTabs((current) => [
+          ...current.filter((chat) => chat.id !== id),
+          ...(!next ? [blank] : []),
+        ]);
+      } else {
+        setChatTabs((current) => current.filter((chat) => chat.id !== id));
+      }
+      setChatToDelete(undefined);
+    } catch (error) {
+      setDeleteChatError(
+        error instanceof ApiError ? error.message : "대화를 삭제하지 못했어요.",
+      );
+    } finally {
+      setDeletingChat(false);
+    }
   }
 
   useEffect(() => {
@@ -376,7 +450,9 @@ function App() {
                     {hasChatMenu && (
                       <button
                         type="button"
-                        aria-label={chatMenuOpen ? "채팅 목록 접기" : "채팅 목록 펼치기"}
+                        aria-label={
+                          chatMenuOpen ? "채팅 목록 접기" : "채팅 목록 펼치기"
+                        }
                         aria-expanded={chatMenuOpen}
                         aria-controls="chat-sidebar-items"
                         onClick={() => setChatMenuOpen((open) => !open)}
@@ -390,7 +466,11 @@ function App() {
                     )}
                   </div>
                   {hasChatMenu && (
-                    <div id="chat-sidebar-items" hidden={!chatMenuOpen} className={chatMenuOpen ? "grid gap-[7px]" : undefined}>
+                    <div
+                      id="chat-sidebar-items"
+                      hidden={!chatMenuOpen}
+                      className={chatMenuOpen ? "grid gap-[7px]" : undefined}
+                    >
                       <button
                         type="button"
                         onClick={startChat}
@@ -406,31 +486,60 @@ function App() {
                         <button
                           type="button"
                           className="ml-3 cursor-pointer rounded-md border-0 bg-white/15 p-2 text-xs text-white"
-                          onClick={() => setHistoryAttempt((attempt) => attempt + 1)}
+                          onClick={() =>
+                            setHistoryAttempt((attempt) => attempt + 1)
+                          }
                         >
                           대화 목록 다시 불러오기
                         </button>
                       )}
                       {chatTabs.some(({ title }) => title) && (
-                        <ul aria-label="열린 대화" className="m-0 ml-3 max-h-[40dvh] list-none space-y-1 overflow-y-auto p-0 max-[600px]:ml-0">
-                          {chatTabs.filter(({ title }) => title).map(({ id, title }) => {
-                            const selected = activeTab === "chat" && activeChatId === id;
-                            return (
-                              <li key={id}>
-                                <button
-                                  type="button"
-                                  onClick={() => openChat(id)}
-                                  aria-label={title}
-                                  aria-current={selected ? "true" : undefined}
-                                  title={title}
-                                  className={`flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md border-0 px-3 text-left text-xs max-[600px]:justify-center max-[600px]:px-0 ${selected ? "bg-white text-[#453d36]" : "bg-transparent text-white hover:bg-white/16"}`}
-                                >
-                                  <MessageSquare className="size-4 shrink-0" aria-hidden="true" />
-                                  <span className="truncate max-[600px]:hidden">{title}</span>
-                                </button>
-                              </li>
-                            );
-                          })}
+                        <ul
+                          aria-label="열린 대화"
+                          className="m-0 ml-3 max-h-[40dvh] list-none space-y-1 overflow-y-auto p-0 max-[600px]:ml-0"
+                        >
+                          {chatTabs
+                            .filter(({ title }) => title)
+                            .map((chat) => {
+                              const { id, title, sending } = chat;
+                              const selected =
+                                activeTab === "chat" && activeChatId === id;
+                              return (
+                                <li key={id} className="group relative">
+                                  <button
+                                    type="button"
+                                    onClick={() => openChat(id)}
+                                    aria-label={title}
+                                    aria-current={selected ? "true" : undefined}
+                                    title={title}
+                                    className={`flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-md border-0 pr-9 pl-3 text-left text-xs max-[600px]:justify-start max-[600px]:px-1.5 ${selected ? "bg-white text-[#453d36]" : "bg-transparent text-white hover:bg-white/16"}`}
+                                  >
+                                    <MessageSquare
+                                      className="size-4 shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                    <span className="truncate max-[600px]:hidden">
+                                      {title}
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    aria-label={`${title} 대화 삭제`}
+                                    disabled={sending}
+                                    onClick={() => {
+                                      setDeleteChatError("");
+                                      setChatToDelete(chat);
+                                    }}
+                                    className={`pointer-events-none absolute top-1/2 right-1 grid size-7 -translate-y-1/2 cursor-pointer place-items-center rounded-md border-0 bg-transparent opacity-0 transition-opacity hover:bg-black/10 focus-visible:pointer-events-auto focus-visible:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 disabled:invisible [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 max-[600px]:right-0 max-[600px]:w-5 ${selected ? "text-[#453d36]" : "text-white"}`}
+                                  >
+                                    <Trash2
+                                      className="size-4"
+                                      aria-hidden="true"
+                                    />
+                                  </button>
+                                </li>
+                              );
+                            })}
                         </ul>
                       )}
                     </div>
@@ -454,13 +563,22 @@ function App() {
                   onCampusChange={setCampus}
                   visible={visible}
                   savedConversationId={restoreId}
+                  onSendingChange={(sending) => {
+                    setChatTabs((current) =>
+                      current.map((chat) =>
+                        chat.id === id ? { ...chat, sending } : chat,
+                      ),
+                    );
+                  }}
                   onConversationSaved={(savedId) => {
                     setChatTabs((current) => {
                       const chat = current.find((item) => item.id === id);
                       if (!chat) return current;
                       return [
                         { ...chat, savedId, savedBy: userId },
-                        ...current.filter((item) => item.id !== id && item.savedId !== savedId),
+                        ...current.filter(
+                          (item) => item.id !== id && item.savedId !== savedId,
+                        ),
                       ];
                     });
                   }}
@@ -468,7 +586,9 @@ function App() {
                     chatInteracted.current = true;
                     const title = text.replace(/\s+/g, " ");
                     setChatTabs((current) =>
-                      current.map((chat) => chat.id === id ? { ...chat, title } : chat),
+                      current.map((chat) =>
+                        chat.id === id ? { ...chat, title } : chat,
+                      ),
                     );
                   }}
                   onOpenPlace={(place, results) => {
@@ -486,10 +606,18 @@ function App() {
             <div hidden={activeTab !== "calendar"}>
               <CalendarLayout>
                 {!session && !calendarPreview && !restored ? (
-                  <LoadingIndicator label="로그인 상태를 확인하는 중" className="absolute inset-0" />
+                  <LoadingIndicator
+                    label="로그인 상태를 확인하는 중"
+                    className="absolute inset-0"
+                  />
                 ) : (
                   <Suspense
-                    fallback={<LoadingIndicator label="달력을 불러오는 중" className="absolute inset-0" />}
+                    fallback={
+                      <LoadingIndicator
+                        label="달력을 불러오는 중"
+                        className="absolute inset-0"
+                      />
+                    }
                   >
                     <CalendarPage
                       defaultId={
@@ -510,7 +638,12 @@ function App() {
           {mapVisited && (
             <div hidden={activeTab !== "map"}>
               <Suspense
-                fallback={<LoadingIndicator label="지도를 불러오는 중" className={pageLoading} />}
+                fallback={
+                  <LoadingIndicator
+                    label="지도를 불러오는 중"
+                    className={pageLoading}
+                  />
+                }
               >
                 <MapDevHarness
                   visible={activeTab === "map"}
@@ -527,6 +660,54 @@ function App() {
           )}
         </main>
       </div>
+      {chatToDelete && (
+        <AppModal
+          title="이 대화를 삭제할까요?"
+          headerIcon={
+            <Trash2
+              className="mb-2 size-9 text-destructive"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          }
+          description={
+            chatToDelete.savedBy !== undefined
+              ? "저장된 메시지도 함께 삭제되며 되돌릴 수 없어요."
+              : "이 대화를 현재 목록에서 지워요."
+          }
+          className={confirmationModal}
+          showCloseButton={false}
+          onClose={() => {
+            if (!deletingChat) setChatToDelete(undefined);
+          }}
+        >
+          {deleteChatError && (
+            <p role="alert" className="m-0 text-sm text-destructive">
+              {deleteChatError}
+            </p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              className={cancelButton}
+              disabled={deletingChat}
+              onClick={() => setChatToDelete(undefined)}
+            >
+              취소
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="bg-transparent font-semibold text-destructive hover:bg-destructive/10 hover:text-destructive"
+              disabled={deletingChat}
+              onClick={() => void confirmChatDeletion()}
+            >
+              {deletingChat ? "삭제 중…" : "삭제"}
+            </Button>
+          </div>
+        </AppModal>
+      )}
       {dialog === "logout" && user && (
         <AppModal
           title="로그아웃하시겠어요?"
@@ -538,7 +719,7 @@ function App() {
             />
           }
           description="로그아웃하면 다음 로그인 시 교내 이메일 인증이 필요해요."
-          className="max-w-[min(420px,calc(100%-2rem))] gap-7 rounded-2xl p-[clamp(24px,6vw,32px)] text-[#111] [&_[data-slot=dialog-description]]:m-0"
+          className={confirmationModal}
           showCloseButton={false}
           onClose={() => {
             if (!loggingOut) setDialog(undefined);
@@ -554,7 +735,7 @@ function App() {
               type="button"
               variant="ghost"
               disabled={loggingOut}
-              className="bg-transparent text-neutral-600 hover:bg-icon-hover hover:text-neutral-800"
+              className={cancelButton}
               onClick={() => setDialog(undefined)}
             >
               취소

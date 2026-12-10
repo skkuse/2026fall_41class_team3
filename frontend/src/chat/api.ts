@@ -2,9 +2,7 @@ import { ApiError, request } from "../lib/http";
 import { toMapArtifact } from "../map/artifacts";
 import type { CampusId, LatLng } from "../map/types";
 
-/** 서버 MAX_MESSAGE_LEN (backend/api/chat.py, 팀 확정 전) */
 export const MAX_MESSAGE_LEN = 2000;
-/** 서버 상한 60초보다 길게 (총괄FE참고사항 2절) */
 const TIMEOUT_MS = 65_000;
 
 export type ChatRequest = {
@@ -30,13 +28,20 @@ type SavedMessage = {
 };
 
 export const getChatConversations = (signal: AbortSignal) =>
-  request<{ items: SavedConversation[] }>("/api/chat/conversations", { signal });
+  request<{ items: SavedConversation[] }>("/api/chat/conversations", {
+    signal,
+  });
 
 export const getChatMessages = (id: string, signal: AbortSignal) =>
   request<{ items: SavedMessage[] }>(
     `/api/chat/conversations/${encodeURIComponent(id)}/messages`,
     { signal },
   );
+
+export const deleteChatConversation = (id: string) =>
+  request<void>(`/api/chat/conversations/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 
 export const postChat = (body: ChatRequest) =>
   request<ChatResponse>("/api/chat", {
@@ -60,7 +65,6 @@ export function chatErrorMessage(error: unknown): string {
   return `${error.message} (${error.status} ${error.body.code ?? ""})`.trim();
 }
 
-/** 응답의 artifacts가 지도에 어떻게 반영되는지 한 줄로 (개발 확인용). */
 export function describeArtifacts(artifacts: unknown): string {
   const maps = Array.isArray(artifacts)
     ? artifacts.map(toMapArtifact).filter((artifact) => artifact !== null)

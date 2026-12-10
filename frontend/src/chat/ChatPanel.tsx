@@ -3,7 +3,13 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { applyMapArtifacts } from "../map/artifacts";
 import { CAMPUSES } from "../map/campus";
 import type { CampusId, MapMarker } from "../map/types";
-import { chatErrorMessage, getChatMessages, isConversationNotFound, MAX_MESSAGE_LEN, postChat } from "./api";
+import {
+  chatErrorMessage,
+  getChatMessages,
+  isConversationNotFound,
+  MAX_MESSAGE_LEN,
+  postChat,
+} from "./api";
 
 type Message = {
   id: string;
@@ -14,13 +20,17 @@ type Message = {
 };
 
 const timeLabel = new Intl.DateTimeFormat("ko-KR", { timeStyle: "short" });
-const suggestedQuestions = ["근처 카페 추천해 줘", "캠퍼스 근처 점심 먹을 곳 찾아줘"];
+const suggestedQuestions = [
+  "근처 카페 추천해 줘",
+  "캠퍼스 근처 점심 먹을 곳 찾아줘",
+];
 
 type Props = {
   campus: CampusId;
   onCampusChange: (campus: CampusId) => void;
   visible: boolean;
   savedConversationId?: string;
+  onSendingChange: (sending: boolean) => void;
   onConversationSaved: (id: string) => void;
   onFirstMessage: (text: string) => void;
   onOpenPlace: (place: MapMarker, results: MapMarker[]) => void;
@@ -31,6 +41,7 @@ export default function ChatPanel({
   onCampusChange,
   visible,
   savedConversationId,
+  onSendingChange,
   onConversationSaved,
   onFirstMessage,
   onOpenPlace,
@@ -47,17 +58,20 @@ export default function ChatPanel({
   const canSend = historyLoaded && !sending && draft.trim().length > 0;
 
   useEffect(() => {
-    if (!visible || !savedConversationId || historyLoaded || historyError) return;
+    if (!visible || !savedConversationId || historyLoaded || historyError)
+      return;
     const controller = new AbortController();
     getChatMessages(savedConversationId, controller.signal)
       .then(({ items }) => {
         if (controller.signal.aborted) return;
-        setMessages(items.map((item) => ({
-          id: String(item.id),
-          role: item.role,
-          text: item.content,
-          at: new Date(item.created_at),
-        })));
+        setMessages(
+          items.map((item) => ({
+            id: String(item.id),
+            role: item.role,
+            text: item.content,
+            at: new Date(item.created_at),
+          })),
+        );
         setHistoryLoaded(true);
       })
       .catch(() => {
@@ -81,6 +95,7 @@ export default function ChatPanel({
     setDraft("");
     setError("");
     setSending(true);
+    onSendingChange(true);
     setMessages((current) => [
       ...current,
       { id: crypto.randomUUID(), role: "user", text, at: new Date() },
@@ -110,6 +125,7 @@ export default function ChatPanel({
       setError(chatErrorMessage(cause));
     } finally {
       setSending(false);
+      onSendingChange(false);
     }
   }
 
@@ -129,7 +145,10 @@ export default function ChatPanel({
                 <p className="mb-5 mt-2 text-sm leading-6 text-[#706e6b]">
                   오늘 학교생활에서 어떤 도움이 필요하세요?
                 </p>
-                <div className="flex flex-wrap justify-center gap-2" aria-label="예시 질문">
+                <div
+                  className="flex flex-wrap justify-center gap-2"
+                  aria-label="예시 질문"
+                >
                   {suggestedQuestions.map((question) => (
                     <button
                       key={question}
@@ -147,18 +166,32 @@ export default function ChatPanel({
               </div>
             </div>
           )}
-          <ol aria-label="채팅 메시지" aria-live="polite" className="m-0 shrink-0 list-none space-y-7 px-3 empty:p-0 sm:px-5 [&:not(:empty)]:py-6">
+          <ol
+            aria-label="채팅 메시지"
+            aria-live="polite"
+            className="m-0 shrink-0 list-none space-y-7 px-3 empty:p-0 sm:px-5 [&:not(:empty)]:py-6"
+          >
             {messages.map(({ id, role, text, at, places }) => (
-              <li key={id} className={role === "user" ? "flex justify-end" : "text-[#191d1b]"}>
+              <li
+                key={id}
+                className={
+                  role === "user" ? "flex justify-end" : "text-[#191d1b]"
+                }
+              >
                 {role === "user" ? (
                   <p className="m-0 max-w-[85%] rounded-[22px] bg-[#5e957f] px-3.5 py-2 text-sm leading-5 wrap-break-word whitespace-pre-wrap text-white">
                     {text}
                   </p>
                 ) : (
                   <div className="max-w-full sm:max-w-[80%]">
-                    <p className="m-0 text-[15px] leading-8 wrap-break-word whitespace-pre-wrap">{text}</p>
+                    <p className="m-0 text-[15px] leading-8 wrap-break-word whitespace-pre-wrap">
+                      {text}
+                    </p>
                     {places && places.length > 0 && (
-                      <ul aria-label="지도 검색 결과" className="mt-3 grid list-none gap-2 p-0">
+                      <ul
+                        aria-label="지도 검색 결과"
+                        className="mt-3 grid list-none gap-2 p-0"
+                      >
                         {places.map((place) => (
                           <li key={place.place_id}>
                             <button
@@ -166,15 +199,25 @@ export default function ChatPanel({
                               onClick={() => onOpenPlace(place, places)}
                               className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-[#dae6df] bg-white px-3 py-2 text-left text-sm text-[#34614f] hover:bg-[#f3f8f5]"
                             >
-                              <MapPin className="size-4 shrink-0" aria-hidden="true" />
+                              <MapPin
+                                className="size-4 shrink-0"
+                                aria-hidden="true"
+                              />
                               <span className="flex-1">{place.name}</span>
-                              {place.distance_m !== null && <span className="shrink-0 text-xs">{place.distance_m}m</span>}
+                              {place.distance_m !== null && (
+                                <span className="shrink-0 text-xs">
+                                  {place.distance_m}m
+                                </span>
+                              )}
                             </button>
                           </li>
                         ))}
                       </ul>
                     )}
-                    <time dateTime={at.toISOString()} className="mt-4 block text-[11px] text-[#706e6b]">
+                    <time
+                      dateTime={at.toISOString()}
+                      className="mt-4 block text-[11px] text-[#706e6b]"
+                    >
                       {timeLabel.format(at)}
                     </time>
                   </div>
@@ -182,10 +225,12 @@ export default function ChatPanel({
               </li>
             ))}
           </ol>
-          {!historyLoaded && (
-            historyError ? (
+          {!historyLoaded &&
+            (historyError ? (
               <div className="px-3 text-sm">
-                <p role="alert" className="text-destructive">이전 메시지를 불러오지 못했어요.</p>
+                <p role="alert" className="text-destructive">
+                  이전 메시지를 불러오지 못했어요.
+                </p>
                 <button
                   type="button"
                   className="cursor-pointer rounded-md border-0 bg-[#f2f1ef] px-3 py-2"
@@ -194,15 +239,29 @@ export default function ChatPanel({
                   다시 시도
                 </button>
               </div>
-            ) : <p role="status" className="px-3 text-sm text-[#706e6b]">이전 메시지를 불러오는 중…</p>
+            ) : (
+              <p role="status" className="px-3 text-sm text-[#706e6b]">
+                이전 메시지를 불러오는 중…
+              </p>
+            ))}
+          {sending && (
+            <p role="status" className="px-3 text-sm text-[#706e6b] sm:px-5">
+              답변을 작성하고 있어요…
+            </p>
           )}
-          {sending && <p role="status" className="px-3 text-sm text-[#706e6b] sm:px-5">답변을 작성하고 있어요…</p>}
-          {error && <p role="alert" className="px-3 text-sm text-destructive sm:px-5">{error}</p>}
+          {error && (
+            <p role="alert" className="px-3 text-sm text-destructive sm:px-5">
+              {error}
+            </p>
+          )}
         </div>
       </div>
 
       <div className="mx-auto w-full max-w-[960px] shrink-0 px-[clamp(12px,5vw,40px)]">
-        <form onSubmit={submit} className="grid shrink-0 gap-1 rounded-[18px] border border-[#d7d5d2] p-4 focus-within:border-[#5e957f] sm:px-5 sm:py-4">
+        <form
+          onSubmit={submit}
+          className="grid shrink-0 gap-1 rounded-[18px] border border-[#d7d5d2] p-4 focus-within:border-[#5e957f] sm:px-5 sm:py-4"
+        >
           <textarea
             ref={composer}
             rows={2}
@@ -210,7 +269,11 @@ export default function ChatPanel({
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              if (
+                event.key === "Enter" &&
+                !event.shiftKey &&
+                !event.nativeEvent.isComposing
+              ) {
                 event.preventDefault();
                 event.currentTarget.form?.requestSubmit();
               }
