@@ -515,6 +515,7 @@ function App() {
                         </button>
                       )}
                       {chatTabs.some(({ title }) => title) && (
+                        <>
                         <ul
                           aria-label="열린 대화"
                           className="m-0 ml-3 max-h-[40dvh] list-none space-y-1 overflow-y-auto p-0 max-[600px]:ml-0"
@@ -589,6 +590,12 @@ function App() {
                               );
                             })}
                         </ul>
+                        {renameError && (
+                          <p className="ml-3 text-xs text-white/80" role="alert">
+                            {renameError}
+                          </p>
+                        )}
+                        </>
                       )}
                     </div>
                   )}
