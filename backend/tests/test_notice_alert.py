@@ -1037,3 +1037,11 @@ def test_batch_board_filter(fake_db, monkeypatch):
     assert run_notice_batch._board_ids(["x", "--once", "--boards", "1", "58"]) == {1, 58}
     assert run_notice_batch._board_ids(["x", "--boards", "3", "--once"]) == {3}
     assert run_notice_batch._board_ids(["x", "--once"]) is None
+
+
+def test_hakbu_board_is_college_of_hakbu_faculty():
+    """학부대학(단과대학 1) 공지는 계열 학생에게만 기본, 통합공지(2)는 모든 학생에게 기본."""
+    rows = json.loads((BACKEND / "db/seed/prototype_reference.json").read_text(encoding="utf-8"))["boards"]
+    boards = [Board.from_row(r) for r in rows if r["board_id"] in (1, 2, 3, 57)]
+    assert board_service.default_board_ids(boards, 4, 1) == [1, 2, 3]        # 공학계열 (학부대학)
+    assert board_service.default_board_ids(boards, 50, 11) == [1, 2, 57]     # 소프트웨어학과 (소프트웨어융합대학)

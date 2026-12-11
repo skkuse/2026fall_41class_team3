@@ -646,8 +646,8 @@
   {
    "board_id": 3,
    "name": "학부대학 공지",
-   "scope": "SCHOOL",
-   "faculty_id": null,
+   "scope": "COLLEGE",
+   "faculty_id": 1,
    "dept_id": null,
    "list_url": "https://hakbu.skku.edu/hakbu/notice.do",
    "allowed_host": "hakbu.skku.edu",
