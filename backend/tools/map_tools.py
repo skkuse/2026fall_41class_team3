@@ -36,7 +36,7 @@ search_by_category = tool("search_by_category")(_search_by_category)
 
 @tool
 def list_my_likes(runtime: ToolRuntime[AgentContext], all_campuses: bool = False) -> str:
-    """로그인한 사용자가 저장해 둔 장소 목록과 메모를 본다. 기본은 현재 캠퍼스만.
+    """로그인한 사용자가 저장해 둔 장소 목록과 메모만 확인할 수 있다. 기본은 현재 캠퍼스만. 
     all_campuses: 모든 캠퍼스의 저장 장소를 볼 때 true"""
     ctx = runtime.context
     campus = None if all_campuses else ctx.campus

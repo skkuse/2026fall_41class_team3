@@ -11,7 +11,7 @@ log = logging.getLogger(__name__)
 
 TOP_K = 5
 REGULATION_TYPES = ["조문", "별표"]
-MAX_TEXT_CHARS = 1200
+MAX_TEXT_CHARS = 2500
 
 NOTICE_EMPTY_QUERY = "검색어가 비어 있음. 찾을 내용을 담은 검색어로 다시 호출해야함."
 NOTICE_NO_RESULT = "관련 규정을 찾지 못함. 추측하지 말고 규정에서 확인되지 않는다고 답하고, 검색어를 바꿔 한 번 더 찾아볼 수 있음."
